@@ -2,34 +2,43 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Owner Console Sign In</title>
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#04050a">
   <link rel="icon" type="image/png" href="/static/img/logo-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
   <link rel="stylesheet" href="/static/css/app.css">
   <script src="/static/js/app.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+  <style>.shake{animation:shake .45s}@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}</style>
 </head>
-<body class="min-h-screen flex items-center justify-center p-4" style="background: var(--bg);">
-  <div x-data="ownerLogin('{{ slug }}')" class="w-full max-w-sm zm-card p-7 space-y-5">
-    <div class="text-center space-y-1">
-      <img src="/static/img/logo-icon.png" alt="ZM" class="w-12 h-12 mx-auto rounded-full mb-2">
-      <h1 class="text-lg font-bold" style="color: var(--text-heading);">Owner Control Gate</h1>
-      <p class="text-xs" style="color: var(--text-muted);">Restricted administrator authentication</p>
+<body class="min-h-screen flex items-center justify-center p-5">
+  <div class="scene" aria-hidden="true"><span class="orb o1"></span><span class="orb o2"></span></div>
+  <div x-data="ownerLogin('{{ slug }}')" class="w-full max-w-sm page-in">
+    <div class="card spot p-8 space-y-6" :class="shake ? 'shake' : ''" style="border-color:rgb(var(--c-gold)/.28)">
+      <div class="relative text-center space-y-2" style="z-index:1">
+        <img src="/static/img/logo-icon.png" alt="Zero Money" class="logo-icon w-16 h-16 mx-auto mb-3">
+        <div class="eyebrow gold">Restricted · administrators only</div>
+        <h1 class="h-title text-[26px] font-semibold">Owner Control Gate</h1>
+        <p class="text-[12.5px] t-muted">Restricted administrator authentication</p>
+      </div>
+      <form @submit.prevent="submit" class="relative space-y-3.5" style="z-index:1">
+        <div class="field"><i data-lucide="mail" class="ico"></i><input x-model="email" type="email" required autocomplete="username" placeholder="Owner email" class="input"></div>
+        <div class="field"><i data-lucide="lock" class="ico"></i><input x-model="password" type="password" required autocomplete="current-password" placeholder="Owner password" class="input"></div>
+        <div x-show="error" x-cloak x-text="error" class="text-[12px] rounded-xl px-3.5 py-2.5 down" style="background:rgb(var(--c-loss)/.1);border:1px solid rgb(var(--c-loss)/.3)"></div>
+        <button :disabled="loading" type="submit" class="btn btn-gold w-full" style="height:46px;font-size:14px"><span x-text="loading ? 'Verifying…' : 'Enter Console'"></span></button>
+      </form>
     </div>
-    <form @submit.prevent="submit" class="space-y-3.5">
-      <input x-model="email" type="email" required placeholder="Owner email" class="zm-input w-full px-3.5 py-2.5 text-sm">
-      <input x-model="password" type="password" required placeholder="Owner password" class="zm-input w-full px-3.5 py-2.5 text-sm">
-      <div x-show="error" x-text="error" class="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/25 rounded-lg px-3 py-2"></div>
-      <button :disabled="loading" type="submit" class="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-semibold text-sm">
-        <span x-text="loading ? 'Verifying...' : 'Enter Console'"></span>
-      </button>
-    </form>
   </div>
   <script>
     function ownerLogin(slug) {
       return {
-        email: "", password: "", error: "", loading: false,
+        email: "", password: "", error: "", loading: false, shake: false,
         async submit() {
           this.error = ""; this.loading = true;
           try {
@@ -39,7 +48,7 @@
               body: JSON.stringify({ email: this.email, password: this.password }),
             });
             const d = await r.json().catch(() => ({}));
-            if (!r.ok) { this.error = d.detail || "Access denied."; return; }
+            if (!r.ok) { this.error = (typeof d.detail === "string" && d.detail) || "Access denied."; this.shake = true; setTimeout(() => (this.shake = false), 500); return; }
             window.location.href = `/ctrl-${slug}/`;
           } catch (_) {
             this.error = "Network error.";

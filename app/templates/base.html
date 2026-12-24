@@ -2,226 +2,216 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>{% block title %}Zero Money Trading Terminal{% endblock %}</title>
-  <meta name="theme-color" content="#070b13">
+  <meta name="theme-color" content="#04050a">
+  <meta name="color-scheme" content="dark light">
+  <meta name="description" content="Zero Money Trading Terminal — live Binance Futures prices with risk-free paper trading.">
   <link rel="icon" type="image/png" href="/static/img/logo-icon.png">
   <link rel="apple-touch-icon" href="/static/img/logo-icon.png">
   <link rel="manifest" href="/manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
   <script defer src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
   <link rel="stylesheet" href="/static/css/app.css">
+  <script>
+    window.ZM_CTX = { auth: {{ 'true' if user else 'false' }}, role: {{ (user.role if user else '')|tojson }}, email: {{ (user.email if user else '')|tojson }} };
+    window.ZM_PAGES = [
+      { t: "Home", u: "/", i: "home" },
+      { t: "Trades", u: "/trades", i: "candlestick-chart" },
+      { t: "Signals", u: "/signals", i: "radar" },
+      { t: "History", u: "/history", i: "history" },
+      { t: "Reports", u: "/reports", i: "bar-chart-3" },
+      { t: "Alerts", u: "/notifications", i: "bell" },
+      {% if user and user.role == 'OWNER' %}
+      { t: "Shadow Lab", u: "/owner/shadow", i: "layers" },
+      { t: "Knowledge Vault", u: "/owner/knowledge", i: "brain-circuit" },
+      { t: "Research", u: "/owner/research", i: "book-open" },
+      { t: "AI Company", u: "/owner/company", i: "cpu" },
+      {% endif %}
+      { t: "Upcoming", u: "/upcoming", i: "sparkles" },
+      { t: "About", u: "/about", i: "info" }
+    ];
+  </script>
   <script src="/static/js/app.js"></script>
   {% block head_extra %}{% endblock %}
 </head>
-<body x-data="shellState()" x-init="init()" class="min-h-screen flex">
-  <!-- PC Left Sidebar -->
-  <aside
-    :class="sidebarOpen ? 'w-60' : 'w-[72px]'"
-    class="desktop-only shrink-0 sticky top-0 h-screen flex flex-col border-r transition-all duration-200 select-none z-20 backdrop-blur-xl"
-    style="background: var(--surface); border-color: var(--border);"
-  >
-    <div class="h-16 px-3 flex items-center justify-between border-b" style="border-color: var(--border);">
-      <a href="/" class="flex items-center gap-2 overflow-hidden">
-        <template x-if="!sidebarOpen">
-          <img src="/static/img/logo-icon.png" alt="ZM" class="w-9 h-9 rounded-full shrink-0">
-        </template>
-        <template x-if="sidebarOpen">
-          <div class="logo-wordmark-wrap flex items-center">
-            <img src="/static/img/logo-wordmark.png" alt="Zero Money" class="h-7 w-auto object-contain">
-          </div>
-        </template>
-      </a>
-      <button @click="toggleSidebar()" class="p-1.5 rounded-lg zm-nav-link" title="Toggle sidebar">
-        <i data-lucide="panel-left" class="w-4 h-4"></i>
-      </button>
-    </div>
+<body x-data="shellState()" x-init="init()">
+  <div class="scene" aria-hidden="true"><span class="orb o1"></span><span class="orb o2"></span></div>
 
-    <nav class="flex-1 overflow-y-auto px-2.5 py-4 space-y-1 text-sm font-medium">
-      {% if user %}
-      <a href="/" class="zm-nav-link flex items-center gap-3 px-3 py-2.5 {% if active_nav == 'home' %}zm-nav-active{% endif %}">
-        <i data-lucide="home" class="w-[18px] h-[18px] shrink-0"></i><span x-show="sidebarOpen">Home</span>
-      </a>
-      <a href="/trades" class="zm-nav-link flex items-center gap-3 px-3 py-2.5 {% if active_nav == 'trades' %}zm-nav-active{% endif %}">
-        <i data-lucide="candlestick-chart" class="w-[18px] h-[18px] shrink-0"></i><span x-show="sidebarOpen">Trades</span>
-      </a>
-      <a href="/signals" class="zm-nav-link flex items-center gap-3 px-3 py-2.5 {% if active_nav == 'signals' %}zm-nav-active{% endif %}">
-        <i data-lucide="radar" class="w-[18px] h-[18px] shrink-0"></i><span x-show="sidebarOpen">Signals</span>
-      </a>
-      {% if user.role == 'OWNER' %}
-      <a href="/owner/shadow" class="zm-nav-link flex items-center gap-3 px-3 py-2.5 {% if active_nav == 'shadow' %}zm-nav-active{% endif %}">
-        <i data-lucide="layers" class="w-[18px] h-[18px] shrink-0"></i><span x-show="sidebarOpen">Shadow</span>
-      </a>
-      {% endif %}
-      <a href="/history" class="zm-nav-link flex items-center gap-3 px-3 py-2.5 {% if active_nav == 'history' %}zm-nav-active{% endif %}">
-        <i data-lucide="history" class="w-[18px] h-[18px] shrink-0"></i><span x-show="sidebarOpen">History</span>
-      </a>
-      <a href="/reports" class="zm-nav-link flex items-center gap-3 px-3 py-2.5 {% if active_nav == 'reports' %}zm-nav-active{% endif %}">
-        <i data-lucide="file-bar-chart" class="w-[18px] h-[18px] shrink-0"></i><span x-show="sidebarOpen">Reports</span>
-      </a>
-      {% if user.role == 'OWNER' %}
-      <a href="/owner/knowledge" class="zm-nav-link flex items-center gap-3 px-3 py-2.5 {% if active_nav == 'knowledge' %}zm-nav-active{% endif %}">
-        <i data-lucide="brain-circuit" class="w-[18px] h-[18px] shrink-0"></i><span x-show="sidebarOpen">Knowledge</span>
-      </a>
-      <a href="/owner/research" class="zm-nav-link flex items-center gap-3 px-3 py-2.5 {% if active_nav == 'research' %}zm-nav-active{% endif %}">
-        <i data-lucide="book-open" class="w-[18px] h-[18px] shrink-0"></i><span x-show="sidebarOpen">Research</span>
-      </a>
-      <a href="/owner/company" class="zm-nav-link flex items-center gap-3 px-3 py-2.5 {% if active_nav == 'company' %}zm-nav-active{% endif %}">
-        <i data-lucide="cpu" class="w-[18px] h-[18px] shrink-0"></i><span x-show="sidebarOpen">AI Company</span>
-      </a>
-      {% endif %}
-      <a href="/notifications" class="zm-nav-link flex items-center justify-between px-3 py-2.5 {% if active_nav == 'notifications' %}zm-nav-active{% endif %}">
-        <span class="flex items-center gap-3 min-w-0">
-          <i data-lucide="bell" class="w-[18px] h-[18px] shrink-0"></i><span x-show="sidebarOpen">Alerts</span>
-        </span>
-        <span x-show="unreadCount > 0" x-text="unreadBadge" class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-rose-500 text-white mono"></span>
-      </a>
-      <div class="my-2 border-t" style="border-color: var(--border);"></div>
-      {% endif %}
-      <a href="/upcoming" class="zm-nav-link flex items-center gap-3 px-3 py-2 {% if active_nav == 'upcoming' %}zm-nav-active{% endif %}">
-        <i data-lucide="sparkles" class="w-[18px] h-[18px] shrink-0"></i><span x-show="sidebarOpen">Upcoming</span>
-      </a>
-      <a href="/about" class="zm-nav-link flex items-center gap-3 px-3 py-2 {% if active_nav == 'about' %}zm-nav-active{% endif %}">
-        <i data-lucide="info" class="w-[18px] h-[18px] shrink-0"></i><span x-show="sidebarOpen">About</span>
-      </a>
-    </nav>
+  {% macro nav(href, icon, label, key, active) -%}
+  <a href="{{ href }}" class="nav-i {% if active == key %}on{% endif %}" title="{{ label }}"><i data-lucide="{{ icon }}"></i><span x-show="rail" class="truncate-1">{{ label }}</span></a>
+  {%- endmacro %}
 
-    <div class="p-3 border-t space-y-2" style="border-color: var(--border);">
-      {% if user %}
-      <div x-show="sidebarOpen" class="px-2 py-1 text-xs truncate" style="color: var(--text-muted);">{{ user.email }}</div>
-      <button onclick="ZM.logout()" class="zm-nav-link w-full flex items-center gap-3 px-3 py-2 text-sm">
-        <i data-lucide="log-out" class="w-[18px] h-[18px] shrink-0"></i><span x-show="sidebarOpen">Sign out</span>
-      </button>
-      {% else %}
-      <a href="/login" class="zm-nav-link w-full flex items-center gap-3 px-3 py-2 text-sm">
-        <i data-lucide="log-in" class="w-[18px] h-[18px] shrink-0"></i><span x-show="sidebarOpen">Sign in</span>
-      </a>
-      {% endif %}
-    </div>
-  </aside>
-
-  <!-- Main Content -->
-  <div class="flex-1 min-w-0 flex flex-col">
-    <!-- Single-line Glass Header (Desktop left brand / Mobile centered logo) -->
-    <header class="h-14 md:h-16 px-4 md:px-6 grid grid-cols-3 md:flex items-center justify-between border-b sticky top-0 z-20 backdrop-blur-xl" style="background: color-mix(in srgb, var(--bg) 78%, transparent); border-color: var(--border);">
-      <div class="flex items-center gap-3 min-w-0">
-        <div class="desktop-only logo-wordmark-wrap flex items-center shrink-0">
-          <img src="/static/img/logo-wordmark.png" alt="Zero Money" class="h-6 w-auto object-contain">
-        </div>
-        <span class="hidden lg:inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-          PAPER · LIVE
-        </span>
-        <span class="md:hidden text-xs font-semibold truncate" style="color: var(--text-heading);">{% block mobile_title %}Zero Money{% endblock %}</span>
-      </div>
-
-      <div class="mobile-only flex justify-center">
-        <a href="/" class="logo-wordmark-wrap inline-flex items-center">
-          <img src="/static/img/logo-wordmark.png" alt="Zero Money" class="h-5 w-auto object-contain">
+  <div class="flex min-h-screen">
+    <!-- ============ Desktop floating rail ============ -->
+    <aside class="rail desktop-only" :class="rail ? '' : 'mini'">
+      <div class="rail-head">
+        <a href="/" class="flex items-center min-w-0" title="Zero Money Trading Terminal">
+          <template x-if="!rail"><img src="/static/img/logo-icon.png" alt="Zero Money" class="logo-icon w-11 h-11"></template>
+          <template x-if="rail"><span class="logo-chip"><img src="/static/img/logo-wordmark.png" alt="Zero Money Trading Terminal" class="h-10 w-auto object-contain"></span></template>
         </a>
       </div>
 
-      <div class="flex items-center justify-end gap-2">
-        <span class="desktop-only text-xs font-semibold px-2.5 py-1 rounded-lg zm-card-soft" style="color: var(--text-heading);">{% block page_title %}Overview{% endblock %}</span>
+      <nav class="rail-nav">
         {% if user %}
-        <a href="/notifications" class="relative p-2 rounded-lg zm-nav-link" title="Notifications">
-          <i data-lucide="bell" class="w-4 h-4"></i>
-          <span x-show="unreadCount > 0" x-text="unreadBadge" class="absolute -top-0.5 -right-0.5 text-[9px] font-bold px-1 rounded-full bg-rose-500 text-white mono"></span>
+        <div class="nav-sec eyebrow">Markets</div>
+        {{ nav('/', 'home', 'Home', 'home', active_nav) }}
+        {{ nav('/trades', 'candlestick-chart', 'Trades', 'trades', active_nav) }}
+        {{ nav('/signals', 'radar', 'Signals', 'signals', active_nav) }}
+        {{ nav('/history', 'history', 'History', 'history', active_nav) }}
+        {{ nav('/reports', 'bar-chart-3', 'Reports', 'reports', active_nav) }}
+        <a href="/notifications" class="nav-i {% if active_nav == 'notifications' %}on{% endif %}" title="Alerts">
+          <i data-lucide="bell"></i><span x-show="rail" class="truncate-1">Alerts</span>
+          <span class="badge" x-show="unread > 0 && rail" x-text="badge"></span>
         </a>
+        {% if user.role == 'OWNER' %}
+        <div class="nav-sec eyebrow">Owner Lab</div>
+        {{ nav('/owner/shadow', 'layers', 'Shadow Lab', 'shadow', active_nav) }}
+        {{ nav('/owner/knowledge', 'brain-circuit', 'Knowledge Vault', 'knowledge', active_nav) }}
+        {{ nav('/owner/research', 'book-open', 'Research', 'research', active_nav) }}
+        {{ nav('/owner/company', 'cpu', 'AI Company', 'company', active_nav) }}
         {% endif %}
-        <button @click="toggleTheme()" class="p-2 rounded-lg zm-nav-link" title="Toggle theme">
-          <i data-lucide="sun" x-show="theme === 'dark'" class="w-4 h-4"></i>
-          <i data-lucide="moon" x-show="theme === 'light'" class="w-4 h-4"></i>
-        </button>
-      </div>
-    </header>
+        {% endif %}
+        <div class="nav-sec eyebrow">Discover</div>
+        {{ nav('/upcoming', 'sparkles', 'Upcoming', 'upcoming', active_nav) }}
+        {{ nav('/about', 'info', 'About', 'about', active_nav) }}
+      </nav>
 
-    <main class="zm-main flex-1 px-3.5 md:px-6 py-5 max-w-[1440px] w-full mx-auto">
-      {% block content %}{% endblock %}
-    </main>
+      <div class="rail-foot space-y-2">
+        <button type="button" @click="toggleRail()" class="nav-i" style="height:36px" :title="rail ? 'Collapse sidebar' : 'Expand sidebar'">
+          <i data-lucide="panel-left"></i><span x-show="rail">Collapse</span>
+        </button>
+        {% if user %}
+        <div class="user-chip">
+          <div class="avatar {% if user.role != 'OWNER' %}viewer{% endif %}">{{ (user.email or '?')[:1]|upper }}</div>
+          <div x-show="rail" class="min-w-0 flex-1">
+            <div class="truncate-1 text-[12px] font-semibold t-head">{{ user.email }}</div>
+            <div class="text-[10px] font-bold tracking-widest {% if user.role == 'OWNER' %}gold{% else %}ice{% endif %}">{{ user.role }}</div>
+          </div>
+          <button type="button" x-show="rail" onclick="ZM.logout()" class="btn btn-icon btn-sm" style="width:30px" title="Sign out"><i data-lucide="log-out" class="w-4 h-4"></i></button>
+        </div>
+        <button type="button" x-show="!rail" onclick="ZM.logout()" class="nav-i" title="Sign out"><i data-lucide="log-out"></i></button>
+        {% else %}
+        <a href="/login" class="btn btn-gold w-full"><i data-lucide="log-in" class="w-4 h-4"></i><span x-show="rail">Sign in</span></a>
+        {% endif %}
+      </div>
+    </aside>
+
+    <div class="flex-1 min-w-0 flex flex-col">
+      <!-- ============ Mobile header ============ -->
+      <header class="m-head mobile-only">
+        <div class="min-w-0"><span class="eyebrow truncate-1 block">{% block mobile_title %}Zero Money{% endblock %}</span></div>
+        <a href="/" class="logo-chip"><img src="/static/img/logo-wordmark.png" alt="Zero Money" class="h-7 w-auto object-contain"></a>
+        <div class="flex items-center justify-end gap-1.5">
+          {% if user %}<button type="button" class="btn btn-icon btn-sm" style="width:34px" @click="openPalette()" aria-label="Search"><i data-lucide="search" class="w-4 h-4"></i></button>{% endif %}
+          <button type="button" class="btn btn-icon btn-sm theme-btn" style="width:34px" @click="toggleTheme($event)" aria-label="Toggle theme">
+            <i data-lucide="sun" x-show="theme === 'dark'" class="w-4 h-4"></i><i data-lucide="moon" x-show="theme === 'light'" x-cloak class="w-4 h-4"></i>
+          </button>
+        </div>
+      </header>
+
+      <!-- ============ Desktop top bar ============ -->
+      <div class="px-4 pt-3 hidden md:block sticky top-0 z-20">
+        <header class="topbar">
+          <div class="min-w-0 flex-1">
+            <div class="eyebrow">Zero Money · Terminal V2</div>
+            <h1 class="h-title text-[19px] font-semibold leading-tight truncate-1">{% block page_title %}Overview{% endblock %}</h1>
+          </div>
+          {% if user %}
+          <div class="hidden xl:flex items-center gap-2">
+            <span class="chip chip-lg" :class="mkt.ws_connected ? 'chip-up' : 'chip-gold'"><span class="pulse" :class="mkt.ws_connected ? '' : 'warn'"></span><span x-text="mkt.ws_connected ? 'LIVE FEED' : 'RECONNECTING'"></span></span>
+            <span class="chip chip-lg num" x-show="mkt.loaded" x-text="mkt.eligible_coins + ' safe coins'"></span>
+            <span class="chip chip-lg num" title="Pakistan Standard Time" x-text="($store.now.t, ZM.clock()) + ' PKT'"></span>
+          </div>
+          <button type="button" class="palette-btn" @click="openPalette()">
+            <i data-lucide="search" class="w-4 h-4"></i><span class="flex-1 text-left">Search coins & pages</span><span class="kbd">Ctrl K</span>
+          </button>
+          <a href="/notifications" class="btn btn-icon relative" aria-label="Alerts" title="Alerts">
+            <i data-lucide="bell" class="w-4 h-4"></i>
+            <span x-show="unread > 0" x-text="badge" class="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 grid place-items-center rounded-full text-[9px] font-extrabold text-white bg-loss num" style="box-shadow:0 0 12px rgb(var(--c-loss)/.7)"></span>
+          </a>
+          {% else %}
+          <a href="/login" class="btn btn-gold">Sign in</a>
+          {% endif %}
+          <button type="button" class="btn btn-icon theme-btn" @click="toggleTheme($event)" aria-label="Toggle theme" title="Toggle theme">
+            <i data-lucide="sun" x-show="theme === 'dark'" class="w-4 h-4"></i><i data-lucide="moon" x-show="theme === 'light'" x-cloak class="w-4 h-4"></i>
+          </button>
+        </header>
+      </div>
+
+      <main class="main-pad flex-1 w-full max-w-[1480px] mx-auto px-3.5 md:px-4 pt-4 md:pt-5">
+        {% block content %}{% endblock %}
+        <footer class="mt-10 pb-2 text-center text-[11px] t-muted">
+          Paper trading only · Virtual money · Not financial advice · <span class="gold">Zero Money Terminal V2</span>
+        </footer>
+      </main>
+    </div>
   </div>
 
-  <!-- Mobile Bottom 5 Buttons + More Drawer -->
   {% if user %}
-  <nav class="mobile-only fixed bottom-0 left-0 right-0 h-16 border-t grid grid-cols-5 items-center z-30 backdrop-blur-xl" style="background: color-mix(in srgb, var(--surface-solid) 88%, transparent); border-color: var(--border);">
-    <a href="/" class="flex flex-col items-center gap-0.5 text-[10px] font-medium {% if active_nav == 'home' %}text-sky-400{% else %}text-slate-400{% endif %}">
-      <i data-lucide="home" class="w-5 h-5"></i><span>Home</span>
-    </a>
-    <a href="/trades" class="flex flex-col items-center gap-0.5 text-[10px] font-medium {% if active_nav == 'trades' %}text-sky-400{% else %}text-slate-400{% endif %}">
-      <i data-lucide="candlestick-chart" class="w-5 h-5"></i><span>Trades</span>
-    </a>
-    <a href="/signals" class="flex flex-col items-center gap-0.5 text-[10px] font-medium {% if active_nav == 'signals' %}text-sky-400{% else %}text-slate-400{% endif %}">
-      <i data-lucide="radar" class="w-5 h-5"></i><span>Signals</span>
-    </a>
-    <a href="/reports" class="flex flex-col items-center gap-0.5 text-[10px] font-medium {% if active_nav == 'reports' %}text-sky-400{% else %}text-slate-400{% endif %}">
-      <i data-lucide="file-bar-chart" class="w-5 h-5"></i><span>Reports</span>
-    </a>
-    <button @click="moreOpen = true" class="flex flex-col items-center gap-0.5 text-[10px] font-medium text-slate-400">
-      <i data-lucide="grid" class="w-5 h-5"></i><span>More</span>
-    </button>
+  <!-- ============ Mobile floating dock ============ -->
+  <nav class="dock mobile-only" aria-label="Primary">
+    <a href="/" class="dock-i {% if active_nav == 'home' %}on{% endif %}"><i data-lucide="home"></i><span>Home</span></a>
+    <a href="/trades" class="dock-i {% if active_nav == 'trades' %}on{% endif %}"><i data-lucide="candlestick-chart"></i><span>Trades</span></a>
+    <a href="/signals" class="dock-i {% if active_nav == 'signals' %}on{% endif %}"><i data-lucide="radar"></i><span>Signals</span></a>
+    <a href="/reports" class="dock-i {% if active_nav == 'reports' %}on{% endif %}"><i data-lucide="bar-chart-3"></i><span>Reports</span></a>
+    <button type="button" class="dock-i" @click="moreOpen = true"><i data-lucide="layout-grid"></i><span>More</span><span x-show="unread > 0" class="absolute top-1.5 right-[22%] w-2 h-2 rounded-full bg-loss" style="box-shadow:0 0 8px rgb(var(--c-loss))"></span></button>
   </nav>
 
-  <!-- More Sheet -->
-  <div x-show="moreOpen" class="mobile-only fixed inset-0 z-50 flex items-end bg-black/60 backdrop-blur-sm" @click.self="moreOpen=false">
-    <div class="w-full zm-card rounded-b-none p-5 space-y-3" style="background: var(--surface-solid);">
-      <div class="flex items-center justify-between">
-        <span class="font-bold text-sm" style="color: var(--text-heading);">More Pages</span>
-        <button @click="moreOpen=false" class="text-xs px-2.5 py-1 zm-card-soft">Close</button>
+  <div x-show="moreOpen" x-cloak class="mobile-only">
+    <div class="sheet-bg" @click="moreOpen = false" x-show="moreOpen" x-transition.opacity></div>
+    <div class="sheet" x-show="moreOpen" x-transition:enter="transition ease-out duration-300" x-transition:enter-start="translate-y-full" x-transition:enter-end="translate-y-0" x-transition:leave="transition ease-in duration-200" x-transition:leave-start="translate-y-0" x-transition:leave-end="translate-y-full">
+      <div class="grabber"></div>
+      <div class="flex items-center justify-between mb-3 px-1">
+        <div>
+          <div class="eyebrow">Signed in as</div>
+          <div class="text-[13px] font-semibold t-head truncate-1" style="max-width:230px">{{ user.email }}</div>
+        </div>
+        <span class="chip chip-lg {% if user.role == 'OWNER' %}chip-gold{% else %}chip-ice{% endif %}">{{ user.role }}</span>
       </div>
-      <div class="grid grid-cols-3 gap-2 text-xs font-medium text-center">
-        <a href="/history" class="zm-card-soft p-3">History</a>
-        <a href="/notifications" class="zm-card-soft p-3">Alerts (<span x-text="unreadBadge"></span>)</a>
-        <a href="/upcoming" class="zm-card-soft p-3">Upcoming</a>
-        <a href="/about" class="zm-card-soft p-3">About</a>
+      <div class="grid grid-cols-3 gap-2.5">
+        <a href="/history" class="sheet-tile"><i data-lucide="history"></i>History</a>
+        <a href="/notifications" class="sheet-tile"><i data-lucide="bell"></i>Alerts<span x-show="unread > 0" x-text="'(' + badge + ')'" class="down"></span></a>
+        <a href="/upcoming" class="sheet-tile"><i data-lucide="sparkles"></i>Upcoming</a>
+        <a href="/about" class="sheet-tile"><i data-lucide="info"></i>About</a>
         {% if user.role == 'OWNER' %}
-        <a href="/owner/shadow" class="zm-card-soft p-3 text-sky-400">Shadow</a>
-        <a href="/owner/knowledge" class="zm-card-soft p-3 text-sky-400">Knowledge</a>
-        <a href="/owner/research" class="zm-card-soft p-3 text-sky-400">Research</a>
-        <a href="/owner/company" class="zm-card-soft p-3 text-sky-400">AI Company</a>
+        <a href="/owner/shadow" class="sheet-tile"><i data-lucide="layers"></i>Shadow Lab</a>
+        <a href="/owner/knowledge" class="sheet-tile"><i data-lucide="brain-circuit"></i>Knowledge Vault</a>
+        <a href="/owner/research" class="sheet-tile"><i data-lucide="book-open"></i>Research</a>
+        <a href="/owner/company" class="sheet-tile"><i data-lucide="cpu"></i>AI Company</a>
         {% endif %}
-        <button onclick="ZM.logout()" class="zm-card-soft p-3 text-rose-400">Sign Out</button>
+        <button type="button" class="sheet-tile" @click="moreOpen=false; openPalette()"><i data-lucide="search"></i>Search</button>
+        <button type="button" onclick="ZM.logout()" class="sheet-tile" style="color:rgb(var(--c-loss))"><i data-lucide="log-out" style="color:rgb(var(--c-loss))"></i>Sign out</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ============ Command palette ============ -->
+  <div class="pal-bg" x-show="palette" x-cloak x-transition.opacity.duration.200ms @click.self="palette = false">
+    <div class="pal" x-show="palette" x-transition:enter="transition ease-out duration-300" x-transition:enter-start="opacity-0 scale-95 -translate-y-3" x-transition:enter-end="opacity-100 scale-100 translate-y-0">
+      <div class="flex items-center pr-4">
+        <input id="pal-input" x-model="q" @keydown="palKey($event)" class="pal-input" type="text" placeholder="Jump to a coin or page…" autocomplete="off" spellcheck="false">
+        <span class="kbd">Esc</span>
+      </div>
+      <div class="pal-list">
+        <template x-for="(r, i) in results" :key="r.kind + r.u">
+          <a :href="r.u" class="pal-row" :class="i === sel ? 'on' : ''" @mouseenter="sel = i">
+            <span class="avatar-coin" style="width:34px;height:34px;border-radius:11px" x-text="r.kind === 'coin' ? ZM.initials(r.t) : '↗'"></span>
+            <span class="flex-1 min-w-0"><span class="block text-[13px] font-semibold truncate-1" :class="r.kind === 'coin' ? 'num' : ''" x-text="r.t"></span><span class="block text-[10.5px] t-muted" x-text="r.kind === 'coin' ? 'Perpetual · open chart' : 'Page'"></span></span>
+            <template x-if="r.kind === 'coin'"><span class="text-right num text-[12px]"><span class="block t-head" x-text="ZM.fmtPrice(r.price)"></span><span class="block text-[10.5px]" :class="ZM.cls(r.chg)" x-text="ZM.fmtPct(r.chg)"></span></span></template>
+          </a>
+        </template>
+        <div x-show="results.length === 0" class="py-10 text-center text-xs t-muted">No matches for “<span x-text="q"></span>”.</div>
+      </div>
+      <div class="flex items-center gap-4 px-4 py-2.5 text-[10.5px] t-muted border-t hair"><span><span class="kbd">↑↓</span> navigate</span><span><span class="kbd">↵</span> open</span><span class="ml-auto">Zero Money · Command</span></div>
     </div>
   </div>
   {% endif %}
 
-  <script>
-    function shellState() {
-      return {
-        sidebarOpen: (localStorage.getItem("zm-sidebar") !== "closed"),
-        theme: localStorage.getItem("zm-theme") || "dark",
-        moreOpen: false,
-        unreadCount: 0,
-        unreadBadge: "0",
-        init() {
-          this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
-          {% if user %}
-          this.refreshUnread();
-          setInterval(() => this.refreshUnread(), 25000);
-          {% endif %}
-        },
-        toggleSidebar() {
-          this.sidebarOpen = !this.sidebarOpen;
-          localStorage.setItem("zm-sidebar", this.sidebarOpen ? "open" : "closed");
-        },
-        toggleTheme() { this.theme = ZM.toggleTheme(); },
-        async refreshUnread() {
-          try {
-            const r = await fetch("/api/notifications?limit=1");
-            if (r.ok) {
-              const d = await r.json();
-              this.unreadCount = d.unread_count || 0;
-              this.unreadBadge = d.badge || String(this.unreadCount);
-            }
-          } catch (_) {}
-        },
-      };
-    }
-  </script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

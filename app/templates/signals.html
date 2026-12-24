@@ -1,60 +1,68 @@
 {% extends "base.html" %}
 {% block title %}Signals — Zero Money Trading Terminal{% endblock %}
 {% block mobile_title %}Signals{% endblock %}
-{% block page_title %}Signals{% endblock %}
+{% block page_title %}Signal Radar{% endblock %}
 
 {% block content %}
-<div x-data="signalsPage()" x-init="load()" class="space-y-5">
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <div class="inline-flex p-1 rounded-xl zm-card-soft gap-1 text-xs font-semibold">
-      <button @click="tier=''; load()" :class="tier==='' ? 'bg-sky-500 text-white' : 'text-slate-400'" class="px-3 py-1.5 rounded-lg">All</button>
-      <button @click="tier='STRONG'; load()" :class="tier==='STRONG' ? 'bg-emerald-500 text-white' : 'text-slate-400'" class="px-3 py-1.5 rounded-lg">STRONG</button>
-      <button @click="tier='PRACTICE'; load()" :class="tier==='PRACTICE' ? 'bg-amber-500 text-white' : 'text-slate-400'" class="px-3 py-1.5 rounded-lg">PRACTICE</button>
-    </div>
-    <div class="flex flex-wrap items-center gap-2">
-      <input x-model="search" @input.debounce.200ms="load()" type="text" placeholder="Search coin..." class="zm-input px-3 py-1.5 text-xs w-40">
-      <label class="text-xs inline-flex items-center gap-1.5 cursor-pointer" style="color: var(--text-muted);">
-        <input type="checkbox" x-model="pinnedOnly" class="accent-amber-400"> Following only
-      </label>
-    </div>
-  </div>
+<div x-data="signalsPage()" x-init="load()" class="stagger space-y-5">
 
-  <div x-show="filtered.length === 0" class="zm-card p-10 text-center text-xs" style="color: var(--text-muted);">No signals found for this filter yet.</div>
-  <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+  <section class="flex flex-wrap items-center justify-between gap-3">
+    <div class="seg">
+      <button type="button" class="seg-b" :class="tier === '' ? 'on on-gold' : ''" @click="tier=''; load()">All</button>
+      <button type="button" class="seg-b" :class="tier === 'STRONG' ? 'on on-profit' : ''" @click="tier='STRONG'; load()">STRONG</button>
+      <button type="button" class="seg-b" :class="tier === 'PRACTICE' ? 'on on-gold' : ''" @click="tier='PRACTICE'; load()">PRACTICE</button>
+    </div>
+    <div class="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+      <div class="field flex-1 sm:w-56 sm:flex-none"><i data-lucide="search" class="ico"></i><input x-model="search" @input.debounce.250ms="load()" type="text" placeholder="Search coin…" class="input input-sm" style="padding-left:36px"></div>
+      <button type="button" class="btn btn-sm" :class="pinnedOnly ? 'btn-on' : ''" @click="pinnedOnly = !pinnedOnly">★ Following only</button>
+    </div>
+  </section>
+
+  <section class="grid grid-cols-3 gap-3">
+    <div class="card spot p-4"><div class="eyebrow">Signals</div><div class="disp text-[26px] font-semibold t-head mt-1" x-text="filtered.length"></div></div>
+    <div class="card spot p-4"><div class="eyebrow">Confirmed</div><div class="disp text-[26px] font-semibold up mt-1" x-text="filtered.filter(s => s.confirmed).length"></div></div>
+    <div class="card spot p-4"><div class="eyebrow">Forming</div><div class="disp text-[26px] font-semibold gold mt-1" x-text="filtered.filter(s => !s.confirmed).length"></div></div>
+  </section>
+
+  <div x-show="loaded && filtered.length === 0" x-cloak class="card p-12 text-center text-[13px] t-muted">No signals found for this filter yet.</div>
+  <div x-show="!loaded" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"><template x-for="i in 3" :key="i"><div class="card skel" style="height:290px"></div></template></div>
+
+  <section class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
     <template x-for="s in filtered" :key="s.id">
-      <div class="zm-card p-4 space-y-3">
-        <div class="flex items-start justify-between">
-          <div>
-            <div class="flex items-center gap-2">
-              <a :href="'/coin/' + s.symbol" class="font-bold mono text-base hover:text-sky-400" style="color: var(--text-heading);" x-text="s.symbol"></a>
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded-md"
-                :class="!s.confirmed ? 'bg-amber-500/20 text-amber-300' : (s.tier==='STRONG' ? 'bg-sky-500/20 text-sky-400' : 'bg-emerald-500/20 text-emerald-400')"
-                x-text="!s.confirmed ? 'Not confirmed' : s.tier"></span>
+      <article class="card spot lift p-5 space-y-4 rise">
+        <div class="flex items-start justify-between gap-3 relative" style="z-index:1">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <a :href="'/coin/' + s.symbol" class="num text-[17px] font-bold t-head hover:text-gold transition" x-text="s.symbol"></a>
+              <span class="chip" :class="!s.confirmed ? 'chip-gold' : (s.tier === 'STRONG' ? 'chip-ice' : 'chip-up')" x-text="!s.confirmed ? 'Not confirmed' : s.tier"></span>
             </div>
-            <div class="mt-0.5 text-xs mono" :class="s.side==='LONG' ? 'text-emerald-400' : 'text-rose-400'" x-text="s.side + ' · ' + s.timeframe + ' · Acc ' + s.account_id"></div>
+            <div class="mt-1.5 flex items-center gap-2 num text-[11.5px]">
+              <span class="font-bold" :class="s.side === 'LONG' ? 'up' : 'down'" x-text="s.side"></span><span class="t-muted" x-text="'· ' + s.timeframe"></span><span class="badge-acc" :class="s.account_id" x-text="s.account_id"></span>
+            </div>
           </div>
-          <div class="text-right">
-            <div class="text-lg font-bold mono text-sky-400" x-text="s.score"></div>
-            <button @click="togglePin(s)" class="text-[11px] font-medium" :class="s.pinned ? 'text-amber-400' : 'text-slate-400'" x-text="s.pinned ? '★ Following' : '☆ Follow'"></button>
+          <div class="flex items-center gap-2">
+            <button type="button" @click="togglePin(s)" class="star" :class="s.pinned ? 'on' : ''" :aria-label="s.pinned ? 'Unfollow' : 'Follow'" x-text="s.pinned ? '★' : '☆'"></button>
+            <div class="ring-wrap" style="width:52px;height:52px" :class="s.score >= 78 ? 'up' : 'ice'">
+              <svg class="rg" width="52" height="52" viewBox="0 0 40 40"><circle class="ring-bg" cx="20" cy="20" r="16" stroke-width="3.2"></circle><circle class="ring-fg" cx="20" cy="20" r="16" stroke="currentColor" stroke-width="3.2" :stroke-dasharray="ZM.ringDash(s.score)"></circle></svg>
+              <span class="ring-n text-[13px]" x-text="s.score"></span>
+            </div>
           </div>
         </div>
 
-        <div class="zm-card-soft px-3 py-2 text-[11px] mono space-y-0.5">
-          <div class="font-semibold"
-            :class="timerOf(s).expired ? 'text-rose-400' : (timerOf(s).forming ? 'text-amber-300' : 'text-emerald-400')"
-            x-text="timerOf(s).text"></div>
-          <div class="text-[10px]" style="color: var(--text-muted);" x-text="s.confirm_hint"></div>
+        <div class="tile relative" style="z-index:1">
+          <div class="num text-[12px] font-semibold" :class="timerOf(s).expired ? 'down' : (timerOf(s).forming ? 'gold' : 'up')" x-text="timerOf(s).text"></div>
+          <div class="text-[10.5px] t-muted mt-0.5" x-text="s.confirm_hint"></div>
         </div>
 
-        <div class="grid grid-cols-2 gap-2 text-[11px] mono">
-          <div class="zm-card-soft p-2"><div style="color: var(--text-muted);">Entry</div><div x-text="ZM.fmtPrice(s.entry_low) + ' – ' + ZM.fmtPrice(s.entry_high)"></div></div>
-          <div class="zm-card-soft p-2"><div style="color: var(--text-muted);">Stop Loss</div><div class="text-rose-400" x-text="ZM.fmtPrice(s.stop_loss)"></div></div>
-          <div class="zm-card-soft p-2"><div style="color: var(--text-muted);">TP1 / TP2</div><div class="text-emerald-400" x-text="ZM.fmtPrice(s.tp1) + ' / ' + ZM.fmtPrice(s.tp2)"></div></div>
-          <div class="zm-card-soft p-2"><div style="color: var(--text-muted);">RR / Tier</div><div x-text="(s.rr ? '1:' + ZM.fmtNum(s.rr,1) : '—') + ' · ' + s.tier"></div></div>
+        <div class="grid grid-cols-2 gap-2 relative" style="z-index:1">
+          <div class="tile"><span class="lbl">Entry zone</span><div class="v num text-[12px]" x-text="ZM.fmtPrice(s.entry_low) + ' – ' + ZM.fmtPrice(s.entry_high)"></div></div>
+          <div class="tile"><span class="lbl">Stop loss</span><div class="v num text-[12px] down" x-text="ZM.fmtPrice(s.stop_loss)"></div></div>
+          <div class="tile"><span class="lbl">TP1 / TP2</span><div class="v num text-[12px] up" x-text="ZM.fmtPrice(s.tp1) + ' / ' + ZM.fmtPrice(s.tp2)"></div></div>
+          <div class="tile"><span class="lbl">Reward : Risk</span><div class="v num text-[12px]" x-text="(s.rr ? '1 : ' + ZM.fmtNum(s.rr, 1) : '—')"></div></div>
         </div>
-      </div>
+      </article>
     </template>
-  </div>
+  </section>
 </div>
 {% endblock %}
 
@@ -62,20 +70,21 @@
 <script>
   function signalsPage() {
     return {
-      tier: "", search: "", pinnedOnly: false, signals: [], nowTick: 0,
-      get filtered() { return this.pinnedOnly ? this.signals.filter(s => s.pinned) : this.signals; },
-      timerOf(s) { return ZM.signalTimerLabel(s, this.nowTick); },
+      tier: "", search: "", pinnedOnly: false, signals: [], loaded: false, _poll: null,
+      get filtered() { return this.pinnedOnly ? this.signals.filter((s) => s.pinned) : this.signals; },
+      timerOf(s) { return ZM.signalTimerLabel(s, Alpine.store("now").t); },
       async load() {
-        setInterval(() => { this.nowTick++; }, 1000);
+        if (!this._poll) this._poll = ZM.poll(() => this.load(), 15000);
         const p = new URLSearchParams({ limit: "150" });
         if (this.tier) p.set("tier", this.tier);
         if (this.search.trim()) p.set("search", this.search.trim());
-        const r = await fetch("/api/signals?" + p.toString());
-        if (r.ok) this.signals = (await r.json()).signals || [];
+        const d = await ZM.get("/api/signals?" + p.toString());
+        if (d) this.signals = d.signals || [];
+        this.loaded = true;
       },
       async togglePin(s) {
-        const r = await fetch(`/api/pins/${encodeURIComponent(s.symbol)}`, { method: s.pinned ? "DELETE" : "POST" });
-        if (r.ok) s.pinned = (await r.json()).pinned;
+        const r = await ZM.send("/api/pins/" + encodeURIComponent(s.symbol), s.pinned ? "DELETE" : "POST");
+        if (r.ok) { const np = !!r.data.pinned; this.signals.forEach((x) => { if (x.symbol === s.symbol) x.pinned = np; }); ZM.toast(np ? s.symbol + " added to Following" : s.symbol + " removed from Following"); }
       },
     };
   }

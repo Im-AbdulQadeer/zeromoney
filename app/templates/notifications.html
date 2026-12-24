@@ -1,39 +1,47 @@
 {% extends "base.html" %}
 {% block title %}Notifications — Zero Money Trading Terminal{% endblock %}
+{% block mobile_title %}Alerts{% endblock %}
 {% block page_title %}Notifications{% endblock %}
 
 {% block content %}
-<div x-data="notifPage()" x-init="load()" class="space-y-4">
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <div class="inline-flex p-1 rounded-xl zm-card-soft gap-1 text-xs font-semibold">
-      <button @click="acc=''; load()" :class="acc==='' ? 'bg-sky-500 text-white' : 'text-slate-400'" class="px-3 py-1.5 rounded-lg">All</button>
-      <button @click="acc='A'; load()" :class="acc==='A' ? 'bg-emerald-500 text-white' : 'text-slate-400'" class="px-3 py-1.5 rounded-lg">Account A</button>
-      <button @click="acc='B'; load()" :class="acc==='B' ? 'bg-amber-500 text-white' : 'text-slate-400'" class="px-3 py-1.5 rounded-lg">Account B</button>
+<div x-data="notifPage()" x-init="load()" class="stagger space-y-5">
+  <section class="flex flex-wrap items-center justify-between gap-3">
+    <div class="seg">
+      <button type="button" class="seg-b" :class="acc === '' ? 'on on-gold' : ''" @click="acc=''; load()">All</button>
+      <button type="button" class="seg-b" :class="acc === 'A' ? 'on on-profit' : ''" @click="acc='A'; load()">Account A</button>
+      <button type="button" class="seg-b" :class="acc === 'B' ? 'on on-gold' : ''" @click="acc='B'; load()">Account B</button>
     </div>
     <div class="flex items-center gap-2">
-      <button @click="enablePush()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-white hover:bg-sky-400">Enable Phone Push</button>
-      <button @click="readAll()" class="zm-card-soft px-3 py-1.5 text-xs font-semibold">Mark All Read</button>
+      <button type="button" @click="enablePush()" class="btn btn-gold btn-sm"><i data-lucide="bell" class="w-3.5 h-3.5"></i>Enable Phone Push</button>
+      <button type="button" @click="readAll()" class="btn btn-sm"><i data-lucide="check" class="w-3.5 h-3.5"></i>Mark All Read</button>
     </div>
-  </div>
-  <div x-show="msg" x-text="msg" class="text-xs px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-400"></div>
+  </section>
 
-  <div x-show="items.length === 0" class="zm-card p-10 text-center text-xs" style="color: var(--text-muted);">No notifications yet.</div>
-  <div class="space-y-2.5">
-    <template x-for="n in items" :key="n.id">
-      <div class="zm-card p-4 border-l-4" :class="n.sentiment==='PROFIT' ? 'border-emerald-400' : (n.sentiment==='LOSS' ? 'border-rose-400' : 'border-sky-400')">
-        <div class="flex items-start justify-between gap-2">
-          <div>
-            <div class="flex items-center gap-2">
-              <span x-show="n.account_id" class="text-[10px] font-bold px-1.5 py-0.5 rounded" :class="n.account_id==='A' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400'" x-text="n.account_id"></span>
-              <span class="font-semibold text-sm" style="color: var(--text-heading);" x-text="n.title"></span>
-            </div>
-            <p class="text-xs mt-1" style="color: var(--text-muted);" x-text="n.body"></p>
-          </div>
-          <span class="text-[10px] mono whitespace-nowrap" style="color: var(--text-muted);" x-text="ZM.fmtTime(n.created_at)"></span>
-        </div>
-      </div>
-    </template>
+  <div x-show="msg" x-cloak x-text="msg" class="text-[12px] px-4 py-2.5 rounded-2xl up" style="background:rgb(var(--c-profit)/.1);border:1px solid rgb(var(--c-profit)/.28)"></div>
+
+  <div x-show="loaded && items.length === 0" x-cloak class="card p-12 text-center">
+    <div class="mx-auto mb-4 w-14 h-14 rounded-2xl grid place-items-center float" style="background:rgb(var(--c-ice)/.12);border:1px solid rgb(var(--c-ice)/.3)"><i data-lucide="bell" class="w-6 h-6 ice"></i></div>
+    <div class="text-[13px] t-muted">No notifications yet. Trade opens, profit locks and closes will land here.</div>
   </div>
+
+  <section class="space-y-2.5">
+    <template x-for="n in items" :key="n.id">
+      <article class="card spot p-4 md:p-5 flex gap-4 rise" :style="'border-left:3px solid ' + (n.sentiment === 'PROFIT' ? 'rgb(var(--c-profit))' : (n.sentiment === 'LOSS' ? 'rgb(var(--c-loss))' : 'rgb(var(--c-ice))'))">
+        <div class="shrink-0 w-10 h-10 rounded-2xl grid place-items-center text-[16px] relative" style="z-index:1" :style="'background:' + (n.sentiment === 'PROFIT' ? 'rgb(var(--c-profit)/.14)' : (n.sentiment === 'LOSS' ? 'rgb(var(--c-loss)/.14)' : 'rgb(var(--c-ice)/.14)'))" x-text="n.sentiment === 'PROFIT' ? '▲' : (n.sentiment === 'LOSS' ? '▼' : '●')" :class="n.sentiment === 'PROFIT' ? 'up' : (n.sentiment === 'LOSS' ? 'down' : 'ice')"></div>
+        <div class="min-w-0 flex-1 relative" style="z-index:1">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span x-show="n.account_id" class="badge-acc" :class="n.account_id" x-text="n.account_id"></span>
+              <span class="font-semibold text-[14px] t-head" x-text="n.title"></span>
+              <span x-show="!n.is_read" class="pulse warn" title="Unread"></span>
+            </div>
+            <span class="num text-[10.5px] t-muted whitespace-nowrap" x-text="ZM.fmtTime(n.created_at)"></span>
+          </div>
+          <p class="text-[12.5px] mt-1 t-muted leading-relaxed" x-text="n.body"></p>
+        </div>
+      </article>
+    </template>
+  </section>
 </div>
 {% endblock %}
 
@@ -41,20 +49,22 @@
 <script>
   function notifPage() {
     return {
-      acc: "", items: [], msg: "",
+      acc: "", items: [], msg: "", loaded: false,
       async load() {
         const q = this.acc ? ("?account_id=" + this.acc) : "";
-        const r = await fetch("/api/notifications" + q);
-        if (r.ok) { const d = await r.json(); this.items = d.notifications || []; }
+        const d = await ZM.get("/api/notifications" + q);
+        if (d) this.items = d.notifications || [];
+        this.loaded = true;
       },
       async readAll() {
         const q = this.acc ? ("?account_id=" + this.acc) : "";
-        await fetch("/api/notifications/read-all" + q, { method: "POST" });
+        const r = await ZM.send("/api/notifications/read-all" + q, "POST");
+        if (r.ok) ZM.toast("All notifications marked as read");
         await this.load();
       },
       async enablePush() {
-        try { await ZM.enablePush(); this.msg = "Phone/browser background push enabled!"; }
-        catch (e) { this.msg = e.message || "Could not enable push."; }
+        try { await ZM.enablePush(); this.msg = "Phone/browser background push enabled!"; ZM.toast("Push notifications enabled"); }
+        catch (e) { this.msg = e.message || "Could not enable push."; ZM.toast(this.msg, "err"); }
       },
     };
   }

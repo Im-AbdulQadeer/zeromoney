@@ -1,57 +1,73 @@
 {% extends "base.html" %}
 {% block title %}About — Zero Money Trading Terminal{% endblock %}
+{% block mobile_title %}About{% endblock %}
 {% block page_title %}About{% endblock %}
 
 {% block content %}
-<div class="space-y-5">
-  <div class="zm-card p-6 flex flex-col md:flex-row items-center gap-6">
-    <img src="/static/img/logo-banner.png" alt="Zero Money Trading Terminal" class="w-full max-w-[340px] h-auto rounded-xl bg-black/30 p-2 shrink-0">
-    <div>
-      <h2 class="text-2xl font-bold" style="color: var(--text-heading);">About this terminal</h2>
-      <p class="mt-2 text-sm leading-relaxed" style="color: var(--text-muted);">
-        Zero Money Trading Terminal follows live Binance Futures prices and trades them with virtual paper money. You can watch how trades are planned, managed, and closed without risking real cash.
-      </p>
-    </div>
-  </div>
+<div class="stagger space-y-5">
 
-  <!-- Strictly Founder Only — NO team section -->
-  <div class="zm-card p-6">
-    <h3 class="text-2xl font-bold" style="color: var(--text-heading);">Abdul Qadeer</h3>
-    <div class="text-sm font-medium text-sky-400 mt-0.5">Founder &amp; Developer</div>
-    <div class="zm-card-soft p-4 mt-4 space-y-2 text-sm" style="color: var(--text);">
-      <p>I'm Abdul Qadeer, a freelance web developer from Pakistan and the creator of Zero Money Trading Terminal, built independently.</p>
-      <ul class="list-disc pl-5 space-y-1 text-xs" style="color: var(--text-muted);">
-        <li>No hype, no fake screenshots, no promises.</li>
-        <li>24/7 LIVE Binance Futures market data, tested discipline, and honest numbers.</li>
-        <li>Just code, market data, and honest performance tracking.</li>
-        <li>Paper money. Real lessons. That's how you learn to trade and keep your capital safe.</li>
-      </ul>
-      <p class="text-xs font-medium text-sky-400 pt-1">Learn the game without risking a single dollar.</p>
-    </div>
-  </div>
-
-  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-    <div class="zm-card p-5" x-data="{ copied: false }">
-      <h4 class="text-xs font-bold uppercase tracking-wider text-sky-400">Get In Touch</h4>
-      <div class="mt-3 flex items-center justify-between gap-2 text-sm">
-        <span>Contact: <a href="mailto:{{ contact_email }}" class="text-sky-400 hover:underline">{{ contact_email }}</a></span>
-        <button @click="navigator.clipboard.writeText('{{ contact_email }}'); copied=true; setTimeout(()=>copied=false, 2000)" class="zm-card-soft px-2.5 py-1 text-[11px]" x-text="copied ? 'Copied!' : 'Copy'"></button>
+  <section class="stage-dark p-6 md:p-10">
+    <div class="candle-bg" aria-hidden="true" style="opacity:.35;background:radial-gradient(500px 240px at 85% 20%, rgba(0,230,118,.18), transparent 70%), radial-gradient(420px 220px at 10% 90%, rgba(246,190,72,.16), transparent 70%)"></div>
+    <div class="relative grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-8 items-center">
+      <img src="/static/img/logo-banner.png" alt="Zero Money Trading Terminal" class="w-full max-w-[420px] h-auto mx-auto float" style="filter: drop-shadow(0 30px 60px rgba(0,0,0,.6))">
+      <div>
+        <div class="eyebrow" style="color:#f6be48">About this terminal</div>
+        <h2 class="h-title text-[28px] md:text-[36px] font-semibold mt-2 leading-tight" style="color:#f6f7fc">Real markets. <span style="color:#00e676">Zero</span> real risk.</h2>
+        <p class="mt-4 text-[14px] leading-relaxed" style="color:#a7afc6">
+          Zero Money Trading Terminal follows live Binance Futures prices and trades them with virtual paper money. You can watch how trades are planned, managed, and closed without risking real cash.
+        </p>
+        <div class="mt-5 flex flex-wrap gap-2"><span class="chip chip-lg chip-up"><span class="pulse"></span>24/7 live data</span><span class="chip chip-lg chip-gold">Paper money</span><span class="chip chip-lg chip-ice">Honest numbers</span></div>
       </div>
-      <div class="mt-2 text-sm" style="color: var(--text-muted);">Portfolio: <a href="https://{{ portfolio_url }}" target="_blank" rel="noopener" class="text-sky-400 hover:underline">{{ portfolio_url }}</a></div>
     </div>
-    <div class="zm-card p-5">
-      <h4 class="text-xs font-bold uppercase tracking-wider text-sky-400">Disclaimer</h4>
-      <p class="mt-3 text-sm" style="color: var(--text-muted);">Paper trading only. The money is virtual and no real orders are placed. Nothing here is financial advice.</p>
-    </div>
-  </div>
+  </section>
 
-  <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-    <div class="zm-card p-5 space-y-2"><h4 class="font-bold uppercase tracking-wider text-sky-400">What You Get</h4><ul class="list-disc pl-4 space-y-1" style="color: var(--text-muted);"><li>Live Binance Futures prices 24/7 with clear trade plans.</li><li>Paper trades keeping both wins and losses honestly, plus daily PKR reports.</li><li>Phone &amp; browser alerts, pinned coins, and Light/Dark theme.</li></ul></div>
-    <div class="zm-card p-5 space-y-2"><h4 class="font-bold uppercase tracking-wider text-sky-400">How It Works</h4><p style="color: var(--text-muted);">The terminal monitors live market prices across multiple timeframes, skips choppy low-conviction markets, validates risk strictly before entering, locks profits early, and logs every result honestly.</p></div>
-    <div class="zm-card p-5 space-y-2"><h4 class="font-bold uppercase tracking-wider text-sky-400">Which Coins Are Included</h4><ul class="list-disc pl-4 space-y-1" style="color: var(--text-muted);"><li><strong>Included:</strong> Liquid USDT-M perpetual crypto contracts with enough volume and history.</li><li><strong>Not included:</strong> Gold, silver, commodities, forex, stablecoins, index contracts, newly listed pairs, delisting pairs, and thin low-volume coins.</li></ul></div>
-    <div class="zm-card p-5 space-y-2"><h4 class="font-bold uppercase tracking-wider text-sky-400">How To Read A Signal Card</h4><ul class="list-disc pl-4 space-y-1" style="color: var(--text-muted);"><li><strong>LONG</strong> expects price to rise; <strong>SHORT</strong> expects price to fall.</li><li><strong>Score</strong> is the terminal's rating out of 100.</li><li><strong>Entry zone</strong>, <strong>Stop Loss</strong>, and <strong>TP1/TP2</strong> define risk clearly before entering.</li></ul></div>
-    <div class="zm-card p-5 space-y-2"><h4 class="font-bold uppercase tracking-wider text-sky-400">How To Follow A Signal</h4><ul class="list-disc pl-4 space-y-1" style="color: var(--text-muted);"><li>Tap <strong>Follow</strong> on any coin or signal card to pin it.</li><li>Focus on <strong>STRONG</strong> setups with clear Stop-Loss and Reward-to-Risk.</li><li>Practise with virtual money first before ever risking real capital.</li></ul></div>
-    <div class="zm-card p-5 space-y-2"><h4 class="font-bold uppercase tracking-wider text-sky-400">What The Timers Mean</h4><ul class="list-disc pl-4 space-y-1" style="color: var(--text-muted);"><li><strong>Midnight PKT</strong> resets daily loss limits and generates daily dual-account reports.</li><li><strong>Signal Expiry</strong> marks when a setup is no longer fresh for entry.</li><li><strong>Time-Stop</strong> closes stagnant trades that move sideways past the limit.</li></ul></div>
-  </div>
+  <!-- Founder only -->
+  <section class="grid grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-4">
+    <article class="card spot p-6 md:p-7">
+      <div class="relative flex flex-col sm:flex-row gap-5" style="z-index:1">
+        <div class="avatar" style="width:76px;height:76px;border-radius:26px;font-size:30px;flex:none">A</div>
+        <div class="min-w-0">
+          <h3 class="h-title text-[28px] font-semibold leading-none">Abdul Qadeer</h3>
+          <div class="text-[13px] font-semibold gold mt-2">Founder &amp; Developer</div>
+          <div class="tile mt-4 space-y-2.5 text-[13px]" style="color:var(--text)">
+            <p>I'm Abdul Qadeer, a freelance web developer from Pakistan and the creator of Zero Money Trading Terminal, built independently.</p>
+            <ul class="space-y-1.5 text-[12.5px] t-muted">
+              <li class="flex gap-2"><span class="gold">▸</span>No hype, no fake screenshots, no promises.</li>
+              <li class="flex gap-2"><span class="gold">▸</span>24/7 LIVE Binance Futures market data, tested discipline, and honest numbers.</li>
+              <li class="flex gap-2"><span class="gold">▸</span>Just code, market data, and honest performance tracking.</li>
+              <li class="flex gap-2"><span class="gold">▸</span>Paper money. Real lessons. That's how you learn to trade and keep your capital safe.</li>
+            </ul>
+            <p class="text-[12.5px] font-semibold gold pt-1">Learn the game without risking a single dollar.</p>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <div class="space-y-4">
+      <article class="card spot p-5" x-data="{ copied: false }">
+        <div class="relative" style="z-index:1">
+          <h4 class="eyebrow gold">Get in touch</h4>
+          <div class="mt-3 flex items-center justify-between gap-2 text-[13px]">
+            <a href="mailto:{{ contact_email or 'work.abdul.qadeer@gmail.com' }}" class="flex items-center gap-2 min-w-0 hover:text-gold transition"><i data-lucide="mail" class="w-4 h-4 shrink-0"></i><span class="truncate-1">{{ contact_email or 'work.abdul.qadeer@gmail.com' }}</span></a>
+            <button type="button" @click="ZM.copy('{{ contact_email or 'work.abdul.qadeer@gmail.com' }}'); copied = true; setTimeout(() => copied = false, 2000)" class="btn btn-sm" x-text="copied ? 'Copied!' : 'Copy'"></button>
+          </div>
+          <div class="mt-3 flex items-center gap-2 text-[13px]"><i data-lucide="globe" class="w-4 h-4 shrink-0 t-muted"></i><a href="https://{{ portfolio_url or 'abdulqadeer.me' }}" target="_blank" rel="noopener" class="hover:text-gold transition">{{ portfolio_url or 'abdulqadeer.me' }}</a><i data-lucide="external-link" class="w-3.5 h-3.5 t-muted"></i></div>
+        </div>
+      </article>
+      <article class="card p-5">
+        <h4 class="eyebrow down">Disclaimer</h4>
+        <p class="mt-3 text-[13px] t-muted leading-relaxed">Paper trading only. The money is virtual and no real orders are placed. Nothing here is financial advice.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+    <article class="card spot lift p-5"><div class="relative" style="z-index:1"><div class="flex items-center gap-2.5 mb-3"><i data-lucide="zap" class="w-[18px] h-[18px] gold"></i><h4 class="eyebrow gold">What you get</h4></div><ul class="space-y-2 text-[12.5px] t-muted leading-relaxed"><li>Live Binance Futures prices 24/7 with clear trade plans.</li><li>Paper trades keeping both wins and losses honestly, plus daily PKR reports.</li><li>Phone &amp; browser alerts, pinned coins, and Light/Dark theme.</li></ul></div></article>
+    <article class="card spot lift p-5"><div class="relative" style="z-index:1"><div class="flex items-center gap-2.5 mb-3"><i data-lucide="activity" class="w-[18px] h-[18px] gold"></i><h4 class="eyebrow gold">How it works</h4></div><p class="text-[12.5px] t-muted leading-relaxed">The terminal monitors live market prices across multiple timeframes, skips choppy low-conviction markets, validates risk strictly before entering, locks profits early, and logs every result honestly.</p></div></article>
+    <article class="card spot lift p-5"><div class="relative" style="z-index:1"><div class="flex items-center gap-2.5 mb-3"><i data-lucide="shield-check" class="w-[18px] h-[18px] gold"></i><h4 class="eyebrow gold">Which coins are included</h4></div><ul class="space-y-2 text-[12.5px] t-muted leading-relaxed"><li><strong class="up">Included:</strong> Liquid USDT-M perpetual crypto contracts with enough volume and history.</li><li><strong class="down">Not included:</strong> Gold, silver, commodities, forex, stablecoins, index contracts, newly listed pairs, delisting pairs, and thin low-volume coins.</li></ul></div></article>
+    <article class="card spot lift p-5"><div class="relative" style="z-index:1"><div class="flex items-center gap-2.5 mb-3"><i data-lucide="radar" class="w-[18px] h-[18px] gold"></i><h4 class="eyebrow gold">How to read a signal card</h4></div><ul class="space-y-2 text-[12.5px] t-muted leading-relaxed"><li><strong class="up">LONG</strong> expects price to rise; <strong class="down">SHORT</strong> expects price to fall.</li><li><strong class="t-head">Score</strong> is the terminal's rating out of 100.</li><li><strong class="t-head">Entry zone</strong>, <strong class="t-head">Stop Loss</strong>, and <strong class="t-head">TP1/TP2</strong> define risk clearly before entering.</li></ul></div></article>
+    <article class="card spot lift p-5"><div class="relative" style="z-index:1"><div class="flex items-center gap-2.5 mb-3"><i data-lucide="star" class="w-[18px] h-[18px] gold"></i><h4 class="eyebrow gold">How to follow a signal</h4></div><ul class="space-y-2 text-[12.5px] t-muted leading-relaxed"><li>Tap <strong class="t-head">Follow</strong> on any coin or signal card to pin it.</li><li>Focus on <strong class="t-head">STRONG</strong> setups with clear Stop-Loss and Reward-to-Risk.</li><li>Practise with virtual money first before ever risking real capital.</li></ul></div></article>
+    <article class="card spot lift p-5"><div class="relative" style="z-index:1"><div class="flex items-center gap-2.5 mb-3"><i data-lucide="history" class="w-[18px] h-[18px] gold"></i><h4 class="eyebrow gold">What the timers mean</h4></div><ul class="space-y-2 text-[12.5px] t-muted leading-relaxed"><li><strong class="t-head">Midnight PKT</strong> resets daily loss limits and generates daily dual-account reports.</li><li><strong class="t-head">Signal Expiry</strong> marks when a setup is no longer fresh for entry.</li><li><strong class="t-head">Time-Stop</strong> closes stagnant trades that move sideways past the limit.</li></ul></div></article>
+  </section>
 </div>
 {% endblock %}

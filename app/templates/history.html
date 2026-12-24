@@ -4,49 +4,39 @@
 {% block page_title %}Trade History{% endblock %}
 
 {% block content %}
-<div x-data="historyPage()" x-init="load()" class="space-y-4">
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <div class="inline-flex p-1 rounded-xl zm-card-soft gap-1 text-xs font-semibold">
-      <button @click="acc=''; load()" :class="acc==='' ? 'bg-sky-500 text-white' : 'text-slate-400'" class="px-3 py-1.5 rounded-lg">Both</button>
-      <button @click="acc='A'; load()" :class="acc==='A' ? 'bg-emerald-500 text-white' : 'text-slate-400'" class="px-3 py-1.5 rounded-lg">Account A</button>
-      <button @click="acc='B'; load()" :class="acc==='B' ? 'bg-amber-500 text-white' : 'text-slate-400'" class="px-3 py-1.5 rounded-lg">Account B</button>
+<div x-data="historyPage()" x-init="load()" class="stagger space-y-5">
+  <section class="flex flex-wrap items-center justify-between gap-3">
+    <div class="seg">
+      <button type="button" class="seg-b" :class="acc === '' ? 'on on-gold' : ''" @click="acc=''; load()">Both</button>
+      <button type="button" class="seg-b" :class="acc === 'A' ? 'on on-profit' : ''" @click="acc='A'; load()">Account A</button>
+      <button type="button" class="seg-b" :class="acc === 'B' ? 'on on-gold' : ''" @click="acc='B'; load()">Account B</button>
     </div>
-    <input x-model="search" @input.debounce.200ms="load()" type="text" placeholder="Search coin..." class="zm-input px-3 py-1.5 text-xs w-44">
-  </div>
+    <div class="field w-full sm:w-64"><i data-lucide="search" class="ico"></i><input x-model="search" @input.debounce.250ms="load()" type="text" placeholder="Search coin…" class="input"></div>
+  </section>
 
-  <div class="zm-card p-4 overflow-x-auto">
-    <table class="w-full text-xs text-left mono">
-      <thead class="uppercase text-[10px] border-b" style="color: var(--text-muted); border-color: var(--border);">
-        <tr>
-          <th class="py-2.5 pr-3">Acc</th>
-          <th class="py-2.5 px-3">Coin</th>
-          <th class="py-2.5 px-3">Side</th>
-          <th class="py-2.5 px-3 text-right">Entry</th>
-          <th class="py-2.5 px-3 text-right">Exit</th>
-          <th class="py-2.5 px-3 text-right">PnL (USDT)</th>
-          <th class="py-2.5 px-3 text-right">PnL (PKR)</th>
-          <th class="py-2.5 px-3">Close Reason</th>
-          <th class="py-2.5 pl-3">Closed</th>
-        </tr>
-      </thead>
-      <tbody class="divide-y" style="border-color: var(--border);">
-        <template x-for="t in trades" :key="t.id">
-          <tr @click="window.location.href='/coin/' + t.symbol" class="hover:bg-sky-500/5 cursor-pointer">
-            <td class="py-2.5 pr-3 font-bold" x-text="t.account_id"></td>
-            <td class="py-2.5 px-3 font-bold" style="color: var(--text-heading);" x-text="t.symbol"></td>
-            <td class="py-2.5 px-3 font-semibold" :class="t.side==='LONG' ? 'text-emerald-400' : 'text-rose-400'" x-text="t.side"></td>
-            <td class="py-2.5 px-3 text-right" x-text="ZM.fmtPrice(t.entry_price)"></td>
-            <td class="py-2.5 px-3 text-right" x-text="ZM.fmtPrice(t.exit_price)"></td>
-            <td class="py-2.5 px-3 text-right font-bold" :class="t.total_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(t.total_pnl >= 0 ? '+' : '') + ZM.fmtNum(t.total_pnl, 4)"></td>
-            <td class="py-2.5 px-3 text-right" :class="t.total_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="ZM.fmtPkr(t.realized_pnl_pkr)"></td>
-            <td class="py-2.5 px-3" x-text="t.exit_reason || 'CLOSED'"></td>
-            <td class="py-2.5 pl-3 whitespace-nowrap" style="color: var(--text-muted);" x-text="ZM.fmtTime(t.closed_at)"></td>
-          </tr>
-        </template>
-      </tbody>
-    </table>
-    <div x-show="trades.length === 0" class="text-xs py-10 text-center" style="color: var(--text-muted);">No closed trades in history yet.</div>
-  </div>
+  <section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+    <div class="card spot p-4"><div class="eyebrow">Closed trades</div><div class="disp text-[26px] font-semibold t-head mt-1" x-text="trades.length"></div></div>
+    <div class="card spot p-4"><div class="eyebrow">Net PnL (USDT)</div><div class="disp text-[26px] font-semibold mt-1" :class="ZM.cls(net)" x-text="ZM.fmtSigned(net, 2)"></div></div>
+    <div class="card spot p-4"><div class="eyebrow">Win rate</div><div class="disp text-[26px] font-semibold t-head mt-1" x-text="winRate + '%'"></div><div class="meter mt-2"><i :style="'width:' + winRate + '%'"></i></div></div>
+    <div class="card spot p-4"><div class="eyebrow">Net PnL (PKR)</div><div class="disp text-[26px] font-semibold mt-1" :class="ZM.cls(netPkr)" x-text="ZM.fmtPkr(netPkr)"></div></div>
+  </section>
+
+  <section class="card p-3 md:p-4">
+    <div x-show="loaded && trades.length === 0" x-cloak class="py-14 text-center text-[13px] t-muted">No closed trades in history yet.</div>
+    <div x-show="!loaded" class="space-y-2 p-2"><template x-for="i in 5" :key="i"><div class="skel" style="height:44px"></div></template></div>
+    <div x-show="trades.length > 0" x-cloak>
+      <div class="trow-head eyebrow"><div>Account · Coin · Side</div><div>Entry → Exit</div><div>PnL (USDT / PKR)</div><div>Close reason</div><div>Closed</div></div>
+      <template x-for="t in trades" :key="t.id">
+        <div @click="window.location.href='/coin/' + t.symbol" class="trow">
+          <div class="c-sym flex items-center gap-2"><span class="badge-acc" :class="t.account_id" x-text="t.account_id"></span><span class="num font-bold t-head text-[13px]" x-text="t.symbol"></span><span class="chip" :class="t.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="t.side"></span></div>
+          <div class="c-px num" x-text="ZM.fmtPrice(t.entry_price) + ' → ' + ZM.fmtPrice(t.exit_price)"></div>
+          <div class="c-pnl num"><div class="font-bold text-[13px]" :class="ZM.cls(t.total_pnl)" x-text="ZM.fmtSigned(t.total_pnl, 4)"></div><div class="text-[10.5px]" :class="ZM.cls(t.total_pnl)" x-text="ZM.fmtPkr(t.realized_pnl_pkr)"></div></div>
+          <div class="c-why" x-text="t.exit_reason || 'CLOSED'"></div>
+          <div class="c-time num" x-text="ZM.fmtTime(t.closed_at)"></div>
+        </div>
+      </template>
+    </div>
+  </section>
 </div>
 {% endblock %}
 
@@ -54,13 +44,17 @@
 <script>
   function historyPage() {
     return {
-      acc: "", search: "", trades: [],
+      acc: "", search: "", trades: [], loaded: false,
+      get net() { return this.trades.reduce((s, t) => s + (Number(t.total_pnl) || 0), 0); },
+      get netPkr() { return this.trades.reduce((s, t) => s + (Number(t.realized_pnl_pkr) || 0), 0); },
+      get winRate() { const n = this.trades.length; return n ? Math.round((this.trades.filter((t) => t.total_pnl > 0).length / n) * 100) : 0; },
       async load() {
         const p = new URLSearchParams({ status: "CLOSED", limit: "300" });
         if (this.acc) p.set("account_id", this.acc);
         if (this.search.trim()) p.set("search", this.search.trim());
-        const r = await fetch("/api/trades?" + p.toString());
-        if (r.ok) this.trades = (await r.json()).trades || [];
+        const d = await ZM.get("/api/trades?" + p.toString());
+        if (d) this.trades = d.trades || [];
+        this.loaded = true;
       },
     };
   }

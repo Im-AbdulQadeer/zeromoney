@@ -1,221 +1,359 @@
 {% extends "base.html" %}
 {% block title %}Home — Zero Money Trading Terminal{% endblock %}
 {% block mobile_title %}Home{% endblock %}
-{% block page_title %}Home{% endblock %}
+{% block page_title %}Command Center{% endblock %}
+{% block head_extra %}
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+{% endblock %}
 
 {% block content %}
-<div x-data="homePage()" x-init="load()" class="space-y-6">
-  <!-- Account Switcher -->
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <div class="inline-flex p-1 rounded-xl zm-card-soft gap-1">
-      <button @click="selectAcc('A')" :class="activeId==='A' ? 'bg-emerald-500 text-white shadow' : 'text-slate-400'" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition">Account A · 1,000 USDT</button>
-      <button @click="selectAcc('B')" :class="activeId==='B' ? 'bg-amber-500 text-white shadow' : 'text-slate-400'" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition">Account B · 10 USDT</button>
-    </div>
-    <div class="flex items-center gap-2 text-xs mono" style="color: var(--text-muted);">
-      <span class="zm-card-soft px-3 py-1.5">
-        <span :class="mkt.ws_connected ? 'text-emerald-400' : 'text-amber-400'">●</span>
-        <span x-text="mkt.eligible_coins + ' safe coins'"></span>
-      </span>
-      <span class="zm-card-soft px-3 py-1.5" x-text="'1 USD = Rs ' + ZM.fmtNum(pkrRate, 2)"></span>
-    </div>
-  </div>
+<div x-data="homePage()" x-init="load()" class="stagger space-y-5">
 
-  <!-- Dynamic Green/Red Apple-Glass Balance Box (4 col PC / 2 col Mobile) -->
-  <template x-if="activeAcc">
-    <div :class="activeAcc.today_pnl >= 0 ? 'zm-glass-green' : 'zm-glass-red'" class="p-4 md:p-6 space-y-4 transition-all">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-black/25" style="color: var(--text-heading);"
-            x-text="activeAcc.id==='A' ? 'Account A · AI Practice Lab' : 'Account B · Personal Follow'"></span>
-          <div class="mt-2 text-3xl md:text-4xl font-bold mono tracking-tight" style="color: var(--text-heading);" x-text="'$' + ZM.fmtNum(activeAcc.equity, 2)"></div>
-          <div class="text-sm font-semibold mono text-sky-400" x-text="ZM.fmtPkr(activeAcc.equity_pkr)"></div>
+  <!-- ===== Account selector + live market chips ===== -->
+  <section class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+    <template x-for="id in ['A','B']" :key="id">
+      <button type="button" @click="selectAcc(id)" class="card spot acct-card" :class="activeId === id ? 'on' : ''">
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="badge-acc" :class="id" x-text="id"></span>
+            <div class="min-w-0">
+              <div class="text-[13px] font-semibold t-head truncate-1" x-text="id === 'A' ? 'Account A · AI Practice Lab' : 'Account B · Personal Follow'"></div>
+              <div class="text-[11px] t-muted" x-text="id === 'A' ? '1,000 USDT starting capital' : '10 USDT starting capital'"></div>
+            </div>
+          </div>
+          <template x-if="accOf(id)">
+            <div class="text-right">
+              <div class="num text-[15px] font-semibold t-head" x-text="'$' + ZM.fmtNum(accOf(id).equity, 2)"></div>
+              <div class="num text-[11px] font-semibold" :class="ZM.cls(accOf(id).today_pnl)" x-text="ZM.fmtSigned(accOf(id).today_pnl, 2) + ' today'"></div>
+            </div>
+          </template>
+          <template x-if="!accOf(id)"><div class="skel" style="width:90px;height:34px"></div></template>
         </div>
-        <div class="text-right">
-          <div class="text-xs uppercase tracking-wider" style="color: var(--text-muted);">Today's PnL</div>
-          <div class="text-2xl font-bold mono" :class="activeAcc.today_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(activeAcc.today_pnl >= 0 ? '+' : '') + ZM.fmtNum(activeAcc.today_pnl, 2) + ' USDT'"></div>
-          <div class="text-xs font-semibold mono" :class="activeAcc.today_pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'" x-text="ZM.fmtPkr(activeAcc.today_pnl_pkr)"></div>
-        </div>
-      </div>
+      </button>
+    </template>
+  </section>
 
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 md:gap-3 text-xs">
-        <div class="zm-card-soft p-3 h-full"><div class="text-[10px]" style="color: var(--text-muted);">Overall Return</div><div class="font-bold mono text-sm mt-0.5" :class="activeAcc.total_roi_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(activeAcc.total_roi_pct >= 0 ? '+' : '') + ZM.fmtNum(activeAcc.total_roi_pct, 2) + '%'"></div></div>
-        <div class="zm-card-soft p-3 h-full"><div class="text-[10px]" style="color: var(--text-muted);">Starting Balance</div><div class="font-bold mono text-sm mt-0.5" x-text="'$' + ZM.fmtNum(activeAcc.start_balance, 2)"></div></div>
-        <div class="zm-card-soft p-3 h-full"><div class="text-[10px]" style="color: var(--text-muted);">Available</div><div class="font-bold mono text-sm mt-0.5" x-text="'$' + ZM.fmtNum(activeAcc.available, 2)"></div></div>
-        <div class="zm-card-soft p-3 h-full"><div class="text-[10px]" style="color: var(--text-muted);">Invested (Margin)</div><div class="font-bold mono text-sm mt-0.5" x-text="'$' + ZM.fmtNum(activeAcc.invested, 2)"></div></div>
-        <div class="zm-card-soft p-3 h-full"><div class="text-[10px]" style="color: var(--text-muted);">Realised PnL</div><div class="font-bold mono text-sm mt-0.5" :class="activeAcc.realized_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(activeAcc.realized_pnl >= 0 ? '+' : '') + ZM.fmtNum(activeAcc.realized_pnl, 2)"></div></div>
-        <div class="zm-card-soft p-3 h-full"><div class="text-[10px]" style="color: var(--text-muted);">Unrealised PnL</div><div class="font-bold mono text-sm mt-0.5" :class="activeAcc.unrealized_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(activeAcc.unrealized_pnl >= 0 ? '+' : '') + ZM.fmtNum(activeAcc.unrealized_pnl, 2)"></div></div>
-        <div class="zm-card-soft p-3 h-full"><div class="text-[10px]" style="color: var(--text-muted);">Open / Closed Trades</div><div class="font-bold mono text-sm mt-0.5" x-text="activeAcc.open_trades_count + ' / ' + activeAcc.closed_trades_count"></div></div>
-        <div class="zm-card-soft p-3 h-full"><div class="text-[10px]" style="color: var(--text-muted);">Win Rate · PKR Rate</div><div class="font-bold mono text-sm mt-0.5" x-text="ZM.fmtNum(activeAcc.win_rate * 100, 0) + '% · Rs ' + Math.round(pkrRate)"></div></div>
+  <!-- ===== Live movers tape ===== -->
+  <section x-show="movers.length > 0" x-cloak>
+    <div class="tape" aria-label="Top movers by volume">
+      <div class="tape-track">
+        <template x-for="c in movers" :key="c._k">
+          <a :href="'/coin/' + c.symbol" class="tape-i">
+            <span class="font-semibold t-head num" x-text="ZM.base(c.symbol)"></span>
+            <span class="num t-muted" x-text="ZM.fmtPrice(c.last_price)"></span>
+            <span class="num font-semibold" :class="ZM.cls(c.change_24h_pct)" x-text="ZM.fmtPct(c.change_24h_pct)"></span>
+          </a>
+        </template>
       </div>
     </div>
-  </template>
+  </section>
 
-  <!-- Live Trade Boxes (Green / Red Apple-Glass Cards) -->
-  <div class="space-y-3" x-show="openTrades.length > 0">
-    <div class="flex items-center justify-between">
-      <h2 class="text-sm font-bold" style="color: var(--text-heading);">Live Open Trades (<span x-text="openTrades.length"></span>)</h2>
-      <a href="/trades" class="text-xs text-sky-400 hover:underline">Manage all →</a>
-    </div>
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-      <template x-for="t in openTrades" :key="t.id">
-        <a :href="'/coin/' + t.symbol" :class="t.total_pnl >= 0 ? 'zm-glass-green' : 'zm-glass-red'" class="p-4 block hover:scale-[1.01] transition">
-          <div class="flex items-center justify-between gap-3">
-            <div class="flex items-center gap-3">
-              <div class="relative w-11 h-11 flex items-center justify-center shrink-0">
-                <svg class="w-11 h-11 -rotate-90" viewBox="0 0 40 40">
-                  <circle cx="20" cy="20" r="16" stroke="rgba(255,255,255,0.12)" stroke-width="3.5" fill="none"></circle>
-                  <circle cx="20" cy="20" r="16" :stroke="t.total_pnl >= 0 ? '#10b981' : '#f43f5e'" stroke-width="3.5" fill="none" stroke-linecap="round" :stroke-dasharray="((t.score || 75) * 1.005) + ' 101'"></circle>
-                </svg>
-                <span class="absolute text-[11px] font-bold mono" x-text="t.score || '—'"></span>
+  <!-- ===== Hero: balance, equity curve, risk ===== -->
+  <section>
+    <template x-if="!activeAcc">
+      <div class="card p-6 grid gap-4"><div class="skel" style="height:22px;width:220px"></div><div class="skel" style="height:64px;width:60%"></div><div class="skel" style="height:140px"></div></div>
+    </template>
+
+    <template x-if="activeAcc">
+      <div :class="activeAcc.today_pnl >= 0 ? 'glow-up' : 'glow-down'" class="spot tilt p-5 md:p-7 space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-6 relative" style="z-index:1">
+          <div class="flex flex-col justify-between gap-5">
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="chip chip-lg" x-text="activeAcc.id === 'A' ? 'ACCOUNT A · AI PRACTICE LAB' : 'ACCOUNT B · PERSONAL FOLLOW'"></span>
+                <span class="chip chip-lg chip-gold" x-show="isPaused" x-cloak x-text="'PAUSED · ' + ZM.fmtTime(activeAcc.paused_until)"></span>
+              </div>
+              <div class="eyebrow mt-5">Total equity</div>
+              <div class="hero-num disp mt-1.5 t-head" x-tick:usd.tween="activeAcc.equity"></div>
+              <div class="num text-[15px] font-semibold ice mt-2" x-text="ZM.fmtPkr(activeAcc.equity_pkr)"></div>
+            </div>
+            <div class="flex flex-wrap items-end gap-6">
+              <div>
+                <div class="eyebrow">Today's PnL</div>
+                <div class="disp text-[28px] font-semibold mt-1" :class="ZM.cls(activeAcc.today_pnl)"><span x-tick:pnl.tween="activeAcc.today_pnl"></span> <span class="text-[14px] t-muted font-medium">USDT</span></div>
+                <div class="num text-[12px] font-semibold" :class="ZM.cls(activeAcc.today_pnl_pkr)" x-text="ZM.fmtPkr(activeAcc.today_pnl_pkr)"></div>
               </div>
               <div>
-                <div class="flex items-center gap-2">
-                  <span class="font-bold mono text-base" style="color: var(--text-heading);" x-text="t.symbol"></span>
-                  <span class="text-[10px] font-bold px-1.5 py-0.5 rounded" :class="t.side==='LONG' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'" x-text="t.side + ' · ' + t.leverage + 'x'"></span>
-                </div>
-                <div class="text-[11px] mono mt-0.5" style="color: var(--text-muted);" x-text="'Close in ' + 'Opened ' + ZM.elapsedAgo(t.opened_at, nowTick) + ' · Est. close ' + ZM.countdown(t.expected_close_at, nowTick) + (t.profit_locked ? ' · LOCKED' : '')"></div>
+                <div class="eyebrow">Overall return</div>
+                <div class="disp text-[28px] font-semibold mt-1" :class="ZM.cls(activeAcc.total_roi_pct)" x-text="ZM.fmtPct(activeAcc.total_roi_pct, 2)"></div>
               </div>
             </div>
-            <div class="text-right mono">
-              <div class="text-base font-bold" :class="t.total_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(t.total_pnl >= 0 ? '+' : '') + ZM.fmtNum(t.total_pnl, 3) + ' $'"></div>
-              <div class="text-[11px]" :class="t.total_pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'" x-text="ZM.fmtPkr(t.realized_pnl_pkr)"></div>
+          </div>
+
+          <div class="min-w-0">
+            <div class="flex items-center justify-between mb-2">
+              <span class="eyebrow">Equity curve</span>
+              <span class="chip" x-text="eqPoints > 1 ? eqPoints + ' snapshots' : 'building…'"></span>
+            </div>
+            <div class="relative rounded-2xl overflow-hidden" style="background:var(--surface-2);border:1px solid var(--border)">
+              <div id="eq-chart" style="height:190px"></div>
+              <div x-show="eqPoints < 2" x-cloak class="absolute inset-0 grid place-items-center text-[12px] t-muted text-center px-6">The equity curve draws itself as the terminal records snapshots.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5 relative" style="z-index:1">
+          <div class="tile"><span class="lbl">Starting balance</span><div class="v num" x-text="'$' + ZM.fmtNum(activeAcc.start_balance, 2)"></div></div>
+          <div class="tile"><span class="lbl">Available</span><div class="v num" x-text="'$' + ZM.fmtNum(activeAcc.available, 2)"></div></div>
+          <div class="tile"><span class="lbl">Invested (margin)</span><div class="v num" x-text="'$' + ZM.fmtNum(activeAcc.invested, 2)"></div></div>
+          <div class="tile"><span class="lbl">Open / closed trades</span><div class="v num" x-text="activeAcc.open_trades_count + ' / ' + activeAcc.closed_trades_count"></div></div>
+          <div class="tile"><span class="lbl">Realised PnL</span><div class="v num" :class="ZM.cls(activeAcc.realized_pnl)" x-text="ZM.fmtSigned(activeAcc.realized_pnl, 2)"></div></div>
+          <div class="tile"><span class="lbl">Unrealised PnL</span><div class="v num" :class="ZM.cls(activeAcc.unrealized_pnl)" x-tick:pnl="activeAcc.unrealized_pnl"></div></div>
+          <div class="tile"><span class="lbl">Wins / losses</span><div class="v num"><span class="up" x-text="activeAcc.wins"></span> <span class="t-muted">/</span> <span class="down" x-text="activeAcc.losses"></span></div></div>
+          <div class="tile"><span class="lbl">Win rate · USD→PKR</span><div class="v num" x-text="ZM.fmtNum(activeAcc.win_rate * 100, 0) + '% · Rs ' + ZM.fmtNum(pkrRate, 2)"></div></div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 relative" style="z-index:1">
+          <div>
+            <div class="flex justify-between lbl mb-1.5"><span>Daily loss budget</span><span class="num" x-text="ZM.fmtNum(activeAcc.daily_loss_used, 2) + ' / ' + ZM.fmtNum(activeAcc.daily_loss_limit, 2)"></span></div>
+            <div class="meter" :class="ZM.pct(activeAcc.daily_loss_used, activeAcc.daily_loss_limit) > 75 ? 'bad' : (ZM.pct(activeAcc.daily_loss_used, activeAcc.daily_loss_limit) > 40 ? 'warn' : '')"><i :style="'width:' + ZM.pct(activeAcc.daily_loss_used, activeAcc.daily_loss_limit) + '%'"></i></div>
+          </div>
+          <div>
+            <div class="flex justify-between lbl mb-1.5"><span>Trade slots</span><span class="num" x-text="activeAcc.open_trades_count + ' / ' + activeAcc.max_open_trades"></span></div>
+            <div class="meter ice"><i :style="'width:' + ZM.pct(activeAcc.open_trades_count, activeAcc.max_open_trades) + '%'"></i></div>
+          </div>
+          <div>
+            <div class="flex justify-between lbl mb-1.5"><span>Win rate</span><span class="num" x-text="ZM.fmtNum(activeAcc.win_rate * 100, 0) + '%'"></span></div>
+            <div class="meter"><i :style="'width:' + (activeAcc.win_rate * 100) + '%'"></i></div>
+          </div>
+        </div>
+      </div>
+    </template>
+  </section>
+
+  <!-- ===== Live open trades ===== -->
+  <section class="space-y-3" x-show="openTrades.length > 0" x-cloak>
+    <div class="flex items-center justify-between">
+      <h2 class="h-title text-[16px] font-semibold flex items-center gap-2"><span class="pulse"></span>Live open trades <span class="chip num" x-text="openTrades.length"></span></h2>
+      <a href="/trades" class="text-[12px] font-semibold gold hover:underline">Manage all →</a>
+    </div>
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+      <template x-for="t in openTrades" :key="t.id">
+        <a :href="'/coin/' + t.symbol" :class="t.total_pnl >= 0 ? 'glow-up' : 'glow-down'" class="spot block p-4 md:p-5 space-y-4">
+          <div class="flex items-start justify-between gap-3 relative" style="z-index:1">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="ring-wrap" style="width:46px;height:46px" :class="t.total_pnl >= 0 ? 'up' : 'down'">
+                <svg class="rg" width="46" height="46" viewBox="0 0 40 40"><circle class="ring-bg" cx="20" cy="20" r="16" stroke-width="3.4"></circle><circle class="ring-fg" cx="20" cy="20" r="16" stroke="currentColor" stroke-width="3.4" :stroke-dasharray="ZM.ringDash(t.score || 75)"></circle></svg>
+                <span class="ring-n text-[11px]" x-text="t.score || '—'"></span>
+              </div>
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="num text-[17px] font-bold t-head" x-text="t.symbol"></span>
+                  <span class="chip" :class="t.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="t.side + ' · ' + t.leverage + 'x'"></span>
+                  <span class="chip chip-gold" x-show="t.profit_locked">LOCKED</span>
+                </div>
+                <div class="num text-[11px] t-muted mt-1" x-text="'Opened ' + ZM.elapsedAgo(t.opened_at, $store.now.t) + ' · Est. close ' + ZM.countdown(t.expected_close_at, $store.now.t)"></div>
+              </div>
+            </div>
+            <div class="text-right num shrink-0">
+              <div class="disp text-[22px] font-semibold" :class="ZM.cls(t.total_pnl)"><span x-tick:pnl3="t.total_pnl"></span><span class="text-[12px] t-muted"> $</span></div>
+              <div class="text-[11px] font-semibold" :class="ZM.cls(t.total_pnl)" x-text="ZM.fmtPkr(t.realized_pnl_pkr)"></div>
             </div>
           </div>
 
-          <div class="grid grid-cols-3 gap-2 mt-3 pt-2.5 border-t text-[11px] mono" style="border-color: var(--border);">
-            <div><span class="block text-[9px]" style="color: var(--text-muted);">Entry / Live</span><span x-text="ZM.fmtPrice(t.entry_price) + ' → ' + ZM.fmtPrice(t.live_price)"></span></div>
-            <div><span class="block text-[9px]" style="color: var(--text-muted);">SL / Target</span><span x-text="ZM.fmtPrice(t.stop_loss) + ' / ' + ZM.fmtPrice(t.tp1)"></span></div>
-            <div class="text-right"><span class="block text-[9px]" style="color: var(--text-muted);">Margin / Liq</span><span x-text="'$' + ZM.fmtNum(t.margin, 1) + ' / ' + ZM.fmtPrice(t.liquidation_price)"></span></div>
+          <div class="relative" style="z-index:1">
+            <div class="flex justify-between num text-[10.5px] mb-2"><span class="down" x-text="'SL ' + ZM.fmtPrice(t.stop_loss)"></span><span class="t-muted" x-text="'Entry ' + ZM.fmtPrice(t.entry_price)"></span><span class="up" x-text="'TP1 ' + ZM.fmtPrice(t.tp1)"></span></div>
+            <div class="railbar" :style="'--dot:' + (t.total_pnl >= 0 ? 'var(--c-profit)' : 'var(--c-loss)')"><span class="entry" :style="'left:' + ZM.railPos(t).e + '%'"></span><span class="dot" :style="'left:' + ZM.railPos(t).p + '%'"></span></div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 relative" style="z-index:1">
+            <div class="tile"><span class="lbl">Entry → Live</span><div class="v num text-[12px]" x-text="ZM.fmtPrice(t.entry_price) + ' → ' + ZM.fmtPrice(t.live_price)"></div></div>
+            <div class="tile"><span class="lbl">Margin</span><div class="v num text-[12px]" x-text="'$' + ZM.fmtNum(t.margin, 1)"></div></div>
+            <div class="tile"><span class="lbl">Liquidation</span><div class="v num text-[12px]" x-text="ZM.fmtPrice(t.liquidation_price)"></div></div>
           </div>
         </a>
       </template>
     </div>
-  </div>
+  </section>
 
-  <!-- Slim Signal Boxes -->
-  <div class="space-y-2.5" x-show="signals.length > 0">
+  <!-- ===== Latest signals ===== -->
+  <section class="space-y-3" x-show="signals.length > 0" x-cloak>
     <div class="flex items-center justify-between">
-      <h2 class="text-sm font-bold" style="color: var(--text-heading);">Latest Signals</h2>
-      <a href="/signals" class="text-xs text-sky-400 hover:underline">All signals →</a>
+      <h2 class="h-title text-[16px] font-semibold">Latest signals</h2>
+      <a href="/signals" class="text-[12px] font-semibold gold hover:underline">All signals →</a>
     </div>
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
       <template x-for="s in signals.slice(0, 6)" :key="s.id">
-        <a :href="'/coin/' + s.symbol" class="zm-card px-3.5 py-2.5 flex items-center justify-between gap-2 hover:border-sky-400/40 transition">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <span class="text-[10px] font-bold px-2 py-0.5 rounded" :class="s.side==='LONG' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'" x-text="s.side"></span>
-            <span class="font-bold mono text-sm truncate" style="color: var(--text-heading);" x-text="s.symbol"></span>
-            <span x-show="!s.confirmed" class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400">Not confirmed</span>
+        <a :href="'/coin/' + s.symbol" class="card spot lift px-4 py-3.5 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0 relative" style="z-index:1">
+            <span class="chip chip-lg" :class="s.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="s.side"></span>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2"><span class="num text-[14px] font-bold t-head truncate-1" x-text="s.symbol"></span><span x-show="!s.confirmed" class="chip chip-gold">Not confirmed</span></div>
+              <div class="num text-[10.5px] t-muted truncate-1" :class="ZM.signalTimerLabel(s, $store.now.t).expired ? 'down' : ''" x-text="ZM.signalTimerLabel(s, $store.now.t).text"></div>
+            </div>
           </div>
-          <div class="flex items-center gap-2.5 shrink-0 mono text-xs">
-            <span class="text-[10px]" style="color: var(--text-muted);" x-text="ZM.signalTimerLabel(s, nowTick).text"></span>
-            <span class="font-bold text-sky-400 px-2 py-0.5 rounded-full bg-sky-500/15" x-text="s.score"></span>
+          <div class="ring-wrap relative" style="width:42px;height:42px;z-index:1" :class="s.score >= 78 ? 'up' : 'ice'">
+            <svg class="rg" width="42" height="42" viewBox="0 0 40 40"><circle class="ring-bg" cx="20" cy="20" r="16" stroke-width="3.4"></circle><circle class="ring-fg" cx="20" cy="20" r="16" stroke="currentColor" stroke-width="3.4" :stroke-dasharray="ZM.ringDash(s.score)"></circle></svg>
+            <span class="ring-n text-[11px]" x-text="s.score"></span>
           </div>
         </a>
       </template>
     </div>
-  </div>
+  </section>
 
-  <!-- Scrollable Search & Filter Chips + Safe Coins Grid (Batched on Scroll) -->
-  <div class="space-y-4">
-    <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-      <input x-model="search" @input.debounce.200ms="resetBatch()" type="text" placeholder="Search coin..." class="zm-input px-3 py-1.5 text-xs w-40 shrink-0">
-      <button @click="filterMode='ELIGIBLE'; resetBatch()" :class="filterMode==='ELIGIBLE' ? 'bg-sky-500 text-white' : 'zm-card-soft'" class="px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0">Safe Coins</button>
-      <button @click="filterMode='ALL'; resetBatch()" :class="filterMode==='ALL' ? 'bg-sky-500 text-white' : 'zm-card-soft'" class="px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0">All (<span x-text="allCoins.length"></span>)</button>
-      <button @click="filterMode='GAINERS'; resetBatch()" :class="filterMode==='GAINERS' ? 'bg-emerald-500 text-white' : 'zm-card-soft'" class="px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0">Gainers</button>
-      <button @click="filterMode='LOSERS'; resetBatch()" :class="filterMode==='LOSERS' ? 'bg-rose-500 text-white' : 'zm-card-soft'" class="px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0">Losers</button>
-      <button @click="filterMode='PINNED'; resetBatch()" :class="filterMode==='PINNED' ? 'bg-amber-500 text-white' : 'zm-card-soft'" class="px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0">★ Following</button>
+  <!-- ===== Market explorer ===== -->
+  <section class="space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 class="h-title text-[16px] font-semibold">Market explorer</h2>
+      <div class="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
+        <div class="field flex-1 md:flex-none md:w-60"><i data-lucide="search" class="ico"></i><input x-model="search" @input.debounce.200ms="resetBatch()" type="text" placeholder="Search coin…" class="input input-sm" style="padding-left:36px"></div>
+        <div class="seg">
+          <button type="button" class="seg-b" :class="filterMode === 'ELIGIBLE' ? 'on on-gold' : ''" @click="filterMode='ELIGIBLE'; resetBatch()">Safe Coins</button>
+          <button type="button" class="seg-b" :class="filterMode === 'ALL' ? 'on on-gold' : ''" @click="filterMode='ALL'; resetBatch()">All (<span x-text="allCoins.length"></span>)</button>
+          <button type="button" class="seg-b" :class="filterMode === 'GAINERS' ? 'on on-profit' : ''" @click="filterMode='GAINERS'; resetBatch()">Gainers</button>
+          <button type="button" class="seg-b" :class="filterMode === 'LOSERS' ? 'on on-loss' : ''" @click="filterMode='LOSERS'; resetBatch()">Losers</button>
+          <button type="button" class="seg-b" :class="filterMode === 'PINNED' ? 'on on-gold' : ''" @click="filterMode='PINNED'; resetBatch()">★ Following</button>
+        </div>
+      </div>
     </div>
+
+    <div x-show="allCoins.length === 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+      <template x-for="i in 8" :key="i"><div class="card skel" style="height:104px"></div></template>
+    </div>
+    <div x-show="allCoins.length > 0 && filteredCoins.length === 0" x-cloak class="card p-10 text-center text-[13px] t-muted">No coins match this filter yet.</div>
 
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
       <template x-for="c in visibleCoins" :key="c.symbol">
-        <div @click="window.location.href='/coin/' + c.symbol" class="zm-card p-4 flex items-center justify-between gap-2 cursor-pointer hover:border-sky-400/40 transition">
-          <div class="min-w-0">
-            <div class="flex items-center gap-1.5">
-              <span class="font-bold mono text-sm truncate" style="color: var(--text-heading);" x-text="c.symbol"></span>
-              <span x-show="!c.is_eligible" class="text-[9px] px-1.5 py-0.5 rounded bg-slate-500/20 text-slate-400">Blocked</span>
+        <div @click="window.location.href='/coin/' + c.symbol" class="card spot coin-tile lift rise">
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="avatar-coin" x-text="ZM.initials(c.symbol)"></div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5"><span class="num text-[13.5px] font-bold t-head truncate-1" x-text="c.symbol"></span><span x-show="!c.is_eligible" class="chip">Blocked</span></div>
+                <div class="num text-[10.5px] t-muted" x-text="'Vol ' + ZM.fmtVol(c.volume_24h)"></div>
+              </div>
             </div>
-            <div class="mt-1 flex items-center gap-2 mono text-xs">
-              <span class="font-semibold" style="color: var(--text);" x-text="ZM.fmtPrice(c.last_price)"></span>
-              <span class="font-semibold" :class="(c.change_24h_pct || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="c.change_24h_pct != null ? ((c.change_24h_pct >= 0 ? '+' : '') + ZM.fmtNum(c.change_24h_pct, 2) + '%') : '—'"></span>
-            </div>
-            <div class="text-[10px] mono mt-0.5" style="color: var(--text-muted);" x-text="'Vol ' + ZM.fmtVol(c.volume_24h)"></div>
+            <button type="button" @click.stop="togglePin(c.symbol)" class="star" :class="pins.includes(c.symbol) ? 'on' : ''" :aria-label="pins.includes(c.symbol) ? 'Unfollow' : 'Follow'" x-text="pins.includes(c.symbol) ? '★' : '☆'"></button>
           </div>
-
-          <div class="flex items-center gap-2 shrink-0">
-            <div class="relative w-10 h-10 flex items-center justify-center">
-              <svg class="w-10 h-10 -rotate-90" viewBox="0 0 40 40">
-                <circle cx="20" cy="20" r="16" stroke="rgba(148,163,184,0.18)" stroke-width="3" fill="none"></circle>
-                <circle cx="20" cy="20" r="16" :stroke="(scores[c.symbol] || 0) >= 78 ? '#10b981' : '#38bdf8'" stroke-width="3" fill="none" stroke-linecap="round" :stroke-dasharray="((scores[c.symbol] || 0) * 1.005) + ' 101'"></circle>
-              </svg>
-              <span class="absolute text-[10px] font-bold mono" x-text="scores[c.symbol] != null ? scores[c.symbol] : '—'"></span>
+          <div class="flex items-end justify-between mt-3.5">
+            <div>
+              <div class="num text-[17px] font-semibold t-head" x-tick:price="c.last_price"></div>
+              <span class="num text-[11.5px] font-bold" :class="ZM.cls(c.change_24h_pct)" x-text="ZM.fmtPct(c.change_24h_pct)"></span>
             </div>
-            <button @click.stop="togglePin(c.symbol)" class="text-base px-1" :class="pins.includes(c.symbol) ? 'text-amber-400' : 'text-slate-500'" x-text="pins.includes(c.symbol) ? '★' : '☆'"></button>
+            <div class="ring-wrap" style="width:38px;height:38px" :class="(scores[c.symbol] || 0) >= 78 ? 'up' : 'ice'">
+              <svg class="rg" width="38" height="38" viewBox="0 0 40 40"><circle class="ring-bg" cx="20" cy="20" r="16" stroke-width="3.6"></circle><circle class="ring-fg" cx="20" cy="20" r="16" stroke="currentColor" stroke-width="3.6" :stroke-dasharray="ZM.ringDash(scores[c.symbol])"></circle></svg>
+              <span class="ring-n text-[10px]" x-text="scores[c.symbol] != null ? scores[c.symbol] : '—'"></span>
+            </div>
           </div>
         </div>
       </template>
     </div>
 
-    <div x-show="filteredCoins.length > batchLimit" class="text-center pt-2">
-      <button @click="batchLimit += 24" class="zm-card-soft px-5 py-2 text-xs font-semibold text-sky-400 hover:border-sky-400/40">Load more coins (<span x-text="filteredCoins.length - batchLimit"></span> left)</button>
+    <div x-show="filteredCoins.length > batchLimit" x-cloak class="text-center pt-1">
+      <button type="button" @click="batchLimit += 24" class="btn">Load more coins (<span x-text="filteredCoins.length - batchLimit"></span> left)</button>
     </div>
-  </div>
+  </section>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
+  let _eq = null, _eqSeries = null, _eqEl = null, _eqRO = null;
+
+  function cssRGB(name, a) {
+    const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim().split(/\s+/).join(",");
+    return a === undefined ? `rgb(${v})` : `rgba(${v},${a})`;
+  }
+
   function homePage() {
     return {
       activeId: localStorage.getItem("zm-acc") || "A",
       accounts: [], pkrRate: 278, mkt: { total_coins: 0, eligible_coins: 0, ws_connected: false },
       openTrades: [], signals: [], allCoins: [], scores: {}, pins: [],
-      search: "", filterMode: "ELIGIBLE", batchLimit: 24, nowTick: 0,
-      get activeAcc() { return this.accounts.find(a => a.id === this.activeId) || this.accounts[0] || null; },
+      search: "", filterMode: "ELIGIBLE", batchLimit: 24, eqPoints: 0, lastUp: true,
+      get activeAcc() { return this.accounts.find((a) => a.id === this.activeId) || this.accounts[0] || null; },
+      accOf(id) { return this.accounts.find((a) => a.id === id) || null; },
+      get isPaused() { const a = this.activeAcc; return !!(a && a.paused_until && new Date(a.paused_until).getTime() > Date.now()); },
+      get movers() {
+        const l = this.allCoins.filter((c) => c.is_eligible && Number(c.last_price) > 0).sort((a, b) => (b.volume_24h || 0) - (a.volume_24h || 0)).slice(0, 24);
+        return l.length ? [...l, ...l].map((c, i) => ({ symbol: c.symbol, last_price: c.last_price, change_24h_pct: c.change_24h_pct, _k: i })) : [];
+      },
       get filteredCoins() {
         let list = this.allCoins;
         const q = this.search.trim().toUpperCase();
-        if (q) list = list.filter(c => c.symbol.includes(q));
-        if (this.filterMode === "ELIGIBLE") list = list.filter(c => c.is_eligible);
-        else if (this.filterMode === "PINNED") list = list.filter(c => this.pins.includes(c.symbol));
-        else if (this.filterMode === "GAINERS") list = [...list].filter(c => c.is_eligible).sort((a, b) => (b.change_24h_pct || 0) - (a.change_24h_pct || 0));
-        else if (this.filterMode === "LOSERS") list = [...list].filter(c => c.is_eligible).sort((a, b) => (a.change_24h_pct || 0) - (b.change_24h_pct || 0));
+        if (q) list = list.filter((c) => c.symbol.includes(q));
+        if (this.filterMode === "ELIGIBLE") list = list.filter((c) => c.is_eligible);
+        else if (this.filterMode === "PINNED") list = list.filter((c) => this.pins.includes(c.symbol));
+        else if (this.filterMode === "GAINERS") list = [...list].filter((c) => c.is_eligible).sort((a, b) => (b.change_24h_pct || 0) - (a.change_24h_pct || 0));
+        else if (this.filterMode === "LOSERS") list = [...list].filter((c) => c.is_eligible).sort((a, b) => (a.change_24h_pct || 0) - (b.change_24h_pct || 0));
         return list;
       },
       get visibleCoins() { return this.filteredCoins.slice(0, this.batchLimit); },
-      selectAcc(id) { this.activeId = id; localStorage.setItem("zm-acc", id); this.loadTrades(); },
+      selectAcc(id) {
+        if (this.activeId === id) return;
+        this.activeId = id; localStorage.setItem("zm-acc", id);
+        this.openTrades = []; this.loadTrades(); this.loadEquity();
+      },
       resetBatch() { this.batchLimit = 24; },
       async load() {
         await Promise.all([this.loadAccounts(), this.loadMarket(), this.loadTrades(), this.loadSignals(), this.loadCoins(), this.loadScores()]);
-        setInterval(() => { this.nowTick++; }, 1000);
-        setInterval(() => { this.loadAccounts(); this.loadMarket(); this.loadTrades(); this.loadSignals(); this.loadScores(); }, 15000);
+        this.$nextTick(() => this.loadEquity());
+        ZM.poll(() => { this.loadAccounts(); this.loadTrades(); }, 6000);
+        ZM.poll(() => { this.loadMarket(); this.loadSignals(); this.loadScores(); }, 15000);
+        ZM.poll(() => this.loadCoins(), 30000);
+        ZM.poll(() => this.loadEquity(), 60000);
+        window.addEventListener("zm-theme", () => this.themeChart());
         window.addEventListener("scroll", () => {
-          if ((window.innerHeight + window.scrollY) >= document.body.offsetHeight - 300 && this.batchLimit < this.filteredCoins.length) {
-            this.batchLimit += 24;
-          }
-        });
+          if ((window.innerHeight + window.scrollY) >= document.body.offsetHeight - 400 && this.batchLimit < this.filteredCoins.length) this.batchLimit += 24;
+        }, { passive: true });
       },
-      async loadAccounts() {
-        const r = await fetch("/api/accounts");
-        if (r.ok) { const d = await r.json(); this.accounts = d.accounts || []; this.pkrRate = d.usd_pkr_rate || 278; }
-      },
-      async loadMarket() { const r = await fetch("/api/market/status"); if (r.ok) this.mkt = await r.json(); },
-      async loadTrades() {
-        const r = await fetch("/api/trades?status=ACTIVE&account_id=" + this.activeId + "&limit=50");
-        if (r.ok) this.openTrades = (await r.json()).trades || [];
-      },
-      async loadSignals() { const r = await fetch("/api/signals?limit=30"); if (r.ok) this.signals = (await r.json()).signals || []; },
-      async loadCoins() { const r = await fetch("/api/coins?limit=800"); if (r.ok) this.allCoins = (await r.json()).coins || []; },
-      async loadScores() {
-        const r = await fetch("/api/coins/scores");
-        if (r.ok) { const d = await r.json(); this.scores = d.scores || {}; this.pins = d.pins || []; }
-      },
+      async loadAccounts() { const d = await ZM.get("/api/accounts"); if (d) { this.accounts = d.accounts || []; this.pkrRate = d.usd_pkr_rate || 278; } },
+      async loadMarket() { const d = await ZM.get("/api/market/status"); if (d) this.mkt = d; },
+      async loadTrades() { const d = await ZM.get("/api/trades?status=ACTIVE&account_id=" + this.activeId + "&limit=50"); if (d) this.openTrades = d.trades || []; },
+      async loadSignals() { const d = await ZM.get("/api/signals?limit=30"); if (d) this.signals = d.signals || []; },
+      async loadCoins() { const d = await ZM.get("/api/coins?limit=800"); if (d) this.allCoins = d.coins || []; },
+      async loadScores() { const d = await ZM.get("/api/coins/scores"); if (d) { this.scores = d.scores || {}; this.pins = d.pins || []; } },
       async togglePin(sym) {
         const pinned = this.pins.includes(sym);
-        const r = await fetch(`/api/pins/${encodeURIComponent(sym)}`, { method: pinned ? "DELETE" : "POST" });
+        const r = await ZM.send("/api/pins/" + encodeURIComponent(sym), pinned ? "DELETE" : "POST");
         if (r.ok) {
-          if (pinned) this.pins = this.pins.filter(x => x !== sym);
-          else this.pins = [...this.pins, sym];
+          this.pins = pinned ? this.pins.filter((x) => x !== sym) : [...this.pins, sym];
+          ZM.toast(pinned ? sym + " removed from Following" : sym + " added to Following");
         }
+      },
+      /* ---- equity curve (Lightweight Charts area) ---- */
+      themeChart() {
+        if (!_eq || !_eqSeries) return;
+        const up = this.lastUp !== false;
+        const col = up ? "--c-profit" : "--c-loss";
+        const muted = getComputedStyle(document.documentElement).getPropertyValue("--muted").trim() || "#858ea8";
+        const grid = getComputedStyle(document.documentElement).getPropertyValue("--chart-grid").trim() || "rgba(133,142,168,0.10)";
+        _eq.applyOptions({ layout: { textColor: muted }, grid: { horzLines: { color: grid } } });
+        _eqSeries.applyOptions({ lineColor: cssRGB(col), topColor: cssRGB(col, 0.35), bottomColor: cssRGB(col, 0.0) });
+      },
+      async loadEquity() {
+        const d = await ZM.get("/api/accounts/" + this.activeId + "/equity?limit=240");
+        const el = document.getElementById("eq-chart");
+        if (!d || !el || !window.LightweightCharts) return;
+        const seen = new Set(); const pts = [];
+        for (const p of d.points || []) {
+          const t = Math.floor(new Date(p.recorded_at).getTime() / 1000);
+          const v = Number(p.equity);
+          if (!Number.isFinite(t) || !Number.isFinite(v) || seen.has(t)) continue;
+          seen.add(t); pts.push({ time: t, value: v });
+        }
+        pts.sort((a, b) => a.time - b.time);
+        this.eqPoints = pts.length;
+        if (_eq && _eqEl !== el) { try { _eq.remove(); } catch (_) {} _eq = null; _eqSeries = null; if (_eqRO) _eqRO.disconnect(); }
+        if (!_eq) {
+          _eqEl = el;
+          _eq = LightweightCharts.createChart(el, {
+            width: el.clientWidth, height: 190,
+            layout: { background: { color: "rgba(0,0,0,0)" }, textColor: "#858ea8", fontFamily: "JetBrains Mono, monospace", fontSize: 10 },
+            grid: { vertLines: { visible: false }, horzLines: { color: "rgba(133,142,168,0.10)" } },
+            rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.08 } },
+            timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
+            handleScroll: false, handleScale: false,
+            crosshair: { vertLine: { labelVisible: false }, horzLine: { labelVisible: true } },
+          });
+          _eqSeries = _eq.addAreaSeries({ lineWidth: 2, priceLineVisible: false, lastValueVisible: true });
+          _eqRO = new ResizeObserver(() => { if (_eq && el.clientWidth) _eq.applyOptions({ width: el.clientWidth }); });
+          _eqRO.observe(el);
+        }
+        this.lastUp = pts.length < 2 || pts[pts.length - 1].value >= pts[0].value;
+        this.themeChart();
+        _eqSeries.setData(pts);
+        _eq.timeScale().fitContent();
       },
     };
   }

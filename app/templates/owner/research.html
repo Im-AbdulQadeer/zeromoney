@@ -1,25 +1,28 @@
 {% extends "base.html" %}
 {% block title %}Research Notes — Owner Console{% endblock %}
+{% block mobile_title %}Research{% endblock %}
 {% block page_title %}Research &amp; Discoveries{% endblock %}
 
 {% block content %}
-<div x-data="researchPage()" x-init="load()" class="space-y-4">
-  <div x-show="notes.length === 0" class="zm-card p-10 text-center text-xs" style="color: var(--text-muted);">Research notes appear automatically as Shadow strategies pass/fail and Knowledge Vault patterns evolve.</div>
-  <div class="space-y-3">
+<div x-data="researchPage()" x-init="load()" class="stagger space-y-5">
+  <div x-show="loaded && notes.length === 0" x-cloak class="card p-12 text-center text-[13px] t-muted">Research notes appear automatically as Shadow strategies pass/fail and Knowledge Vault patterns evolve.</div>
+  <section class="relative space-y-3.5">
     <template x-for="n in notes" :key="n.id">
-      <div class="zm-card p-4 space-y-1.5 border-l-4" :class="n.source==='shadow_promotion' || (n.title||'').includes('APPROVED') ? 'border-emerald-400' : (n.source==='shadow_archived' ? 'border-rose-400' : 'border-sky-400')">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <span class="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-sky-500/15 text-sky-400" x-text="(n.source || 'note').replace(/_/g, ' ')"></span>
-            <h3 class="font-semibold text-sm" style="color: var(--text-heading);" x-text="n.title"></h3>
+      <article class="card spot p-5 rise" :style="'border-left:3px solid ' + (n.source === 'shadow_promotion' || (n.title || '').includes('APPROVED') ? 'rgb(var(--c-profit))' : (n.source === 'shadow_archived' ? 'rgb(var(--c-loss))' : 'rgb(var(--c-ice))'))">
+        <div class="relative space-y-2" style="z-index:1">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="chip chip-ice" x-text="(n.source || 'note').replace(/_/g, ' ').toUpperCase()"></span>
+              <h3 class="font-semibold text-[14.5px] t-head" x-text="n.title"></h3>
+            </div>
+            <span class="num text-[10.5px] t-muted" x-text="ZM.fmtTime(n.created_at)"></span>
           </div>
-          <span class="text-[10px] mono" style="color: var(--text-muted);" x-text="ZM.fmtTime(n.created_at)"></span>
+          <p class="num text-[12px] t-muted leading-relaxed" x-text="n.summary"></p>
+          <p class="text-[13px] leading-relaxed" x-text="n.lesson"></p>
         </div>
-        <p class="text-xs mono" style="color: var(--text-muted);" x-text="n.summary"></p>
-        <p class="text-xs" style="color: var(--text);" x-text="n.lesson"></p>
-      </div>
+      </article>
     </template>
-  </div>
+  </section>
 </div>
 {% endblock %}
 
@@ -27,10 +30,11 @@
 <script>
   function researchPage() {
     return {
-      notes: [],
+      notes: [], loaded: false,
       async load() {
-        const r = await fetch("/api/owner/research");
-        if (r.ok) this.notes = (await r.json()).notes || [];
+        const d = await ZM.get("/api/owner/research");
+        if (d) this.notes = d.notes || [];
+        this.loaded = true;
       },
     };
   }

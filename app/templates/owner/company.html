@@ -1,101 +1,88 @@
 {% extends "base.html" %}
 {% block title %}AI Company HQ — Owner Console{% endblock %}
-{% block page_title %}AI Company HQ (26 Roles){% endblock %}
+{% block mobile_title %}AI Company{% endblock %}
+{% block page_title %}AI Company HQ · 26 Roles{% endblock %}
 
 {% block content %}
-<div x-data="companyPage()" x-init="load()" class="space-y-5">
-  <!-- CEO Daily Posture + Free LLM Quota Monitor -->
-  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-    <div class="zm-card p-5 space-y-2">
-      <div class="text-[10px] uppercase font-bold tracking-wider text-sky-400">CEO Daily Posture</div>
-      <div class="flex items-center gap-2">
-        <span class="text-xl font-bold mono" style="color: var(--text-heading);" x-text="dailyPlan?.posture?.posture || 'BALANCED'"></span>
-        <span class="text-[10px] px-2 py-0.5 rounded bg-slate-500/20 mono" style="color: var(--text-muted);" x-text="'via ' + (dailyPlan?.provider || 'rule-engine')"></span>
-      </div>
-      <p class="text-xs" style="color: var(--text-muted);" x-text="dailyPlan?.posture?.focus || 'Stick strictly to aligned trends and skip choppy markets.'"></p>
-    </div>
+<div x-data="companyPage()" x-init="load()" class="stagger space-y-5">
 
-    <div class="zm-card p-5 space-y-2.5">
-      <div class="text-[10px] uppercase font-bold tracking-wider text-emerald-400">Free AI Brain Quota ($0 Stack)</div>
-      <div class="grid grid-cols-3 gap-2 text-xs mono">
-        <template x-for="p in llmProviders" :key="p.name">
-          <div class="zm-card-soft p-2.5">
-            <div class="flex items-center justify-between">
-              <span class="uppercase font-bold" x-text="p.name"></span>
-              <span class="w-2 h-2 rounded-full" :class="!p.configured ? 'bg-slate-500' : (p.cooled_down ? 'bg-amber-400' : 'bg-emerald-400')"></span>
+  <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <article class="card spot p-5 md:p-6">
+      <div class="relative space-y-2.5" style="z-index:1">
+        <div class="eyebrow gold">CEO daily posture</div>
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="disp text-[30px] font-semibold t-head" x-text="dailyPlan?.posture?.posture || 'BALANCED'"></span>
+          <span class="chip num" x-text="'via ' + (dailyPlan?.provider || 'rule-engine')"></span>
+        </div>
+        <p class="text-[13px] t-muted leading-relaxed" x-text="dailyPlan?.posture?.focus || 'Stick strictly to aligned trends and skip choppy markets.'"></p>
+      </div>
+    </article>
+
+    <article class="card spot p-5 md:p-6">
+      <div class="relative space-y-3" style="z-index:1">
+        <div class="eyebrow up">Free AI brain quota · $0 stack</div>
+        <div class="grid grid-cols-3 gap-2.5">
+          <template x-for="p in llmProviders" :key="p.name">
+            <div class="tile">
+              <div class="flex items-center justify-between"><span class="uppercase font-bold text-[11px] t-head" x-text="p.name"></span><span class="pulse" :class="!p.configured ? 'bad' : (p.cooled_down ? 'warn' : '')" :style="!p.configured ? 'background:var(--muted)' : ''"></span></div>
+              <div class="num font-semibold text-[13px] mt-1.5" x-text="p.used_today + ' / ' + p.daily_cap"></div>
+              <div class="meter mt-1.5" :class="ZM.pct(p.used_today, p.daily_cap) > 85 ? 'bad' : (ZM.pct(p.used_today, p.daily_cap) > 60 ? 'warn' : '')"><i :style="'width:' + ZM.pct(p.used_today, p.daily_cap) + '%'"></i></div>
+              <div class="text-[10px] t-muted mt-1" x-text="p.configured ? (p.cooled_down ? 'cooldown' : 'ready') : 'no key'"></div>
             </div>
-            <div class="mt-1 font-semibold" x-text="p.used_today + ' / ' + p.daily_cap"></div>
-            <div class="text-[10px] truncate" style="color: var(--text-muted);" x-text="p.configured ? (p.cooled_down ? 'cooldown' : 'ready') : 'no key'"></div>
-          </div>
-        </template>
+          </template>
+        </div>
       </div>
-    </div>
-  </div>
+    </article>
+  </section>
 
-  <!-- Pending Boss Approval Fix Proposals -->
-  <div x-show="pendingFixes.length > 0" class="zm-card p-5 space-y-3 border-amber-500/30">
-    <h2 class="text-sm font-semibold text-amber-400">Pending Boss Approval — Fix Proposals</h2>
+  <section x-show="pendingFixes.length > 0" x-cloak class="glow-down spot p-5 space-y-3" style="border-color:rgb(var(--c-gold)/.35)">
+    <h2 class="relative text-[14px] font-bold gold flex items-center gap-2" style="z-index:1"><span class="pulse warn"></span>Pending Boss Approval — Fix Proposals</h2>
     <template x-for="fx in pendingFixes" :key="fx.id">
-      <div class="zm-card-soft p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div>
-          <div class="font-semibold" style="color: var(--text-heading);" x-text="fx.title"></div>
-          <div class="mono text-[10px]" style="color: var(--text-muted);" x-text="ZM.fmtTime(fx.created_at)"></div>
-        </div>
-        <div class="flex gap-2">
-          <button @click="resolveFix(fx.id, 'APPROVED')" class="px-3 py-1 rounded bg-emerald-500/20 text-emerald-400 font-semibold">Approve</button>
-          <button @click="resolveFix(fx.id, 'DISMISSED')" class="px-3 py-1 rounded bg-rose-500/20 text-rose-400 font-semibold">Dismiss</button>
-        </div>
+      <div class="tile flex flex-wrap items-center justify-between gap-3 relative" style="z-index:1">
+        <div class="min-w-0"><div class="font-semibold text-[13px] t-head" x-text="fx.title"></div><div class="num text-[10.5px] t-muted" x-text="ZM.fmtTime(fx.created_at)"></div></div>
+        <div class="flex gap-2"><button type="button" @click="resolveFix(fx.id, 'APPROVED')" class="btn btn-profit btn-sm">Approve</button><button type="button" @click="resolveFix(fx.id, 'DISMISSED')" class="btn btn-loss btn-sm">Dismiss</button></div>
       </div>
     </template>
-  </div>
+  </section>
 
-  <!-- 26-Role Org Chart -->
-  <div class="zm-card p-5 space-y-4">
-    <div class="flex items-center justify-between">
-      <h2 class="text-sm font-semibold" style="color: var(--text-heading);">Organization Chart (<span x-text="agents.length"></span> Roles)</h2>
-      <span class="text-[11px]" style="color: var(--text-muted);">Sequential low-RAM execution</span>
+  <section class="card p-4 md:p-6 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="h-title text-[16px] font-semibold">Organization chart <span class="chip num ml-1" x-text="agents.length + ' roles'"></span></h2>
+      <span class="text-[11.5px] t-muted">Sequential low-RAM execution</span>
     </div>
     <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
       <template x-for="a in agents" :key="a.name">
-        <div class="zm-card-soft p-3.5 space-y-1.5">
-          <div class="flex items-center justify-between gap-2">
+        <div class="tile spot lift space-y-2" style="padding:14px">
+          <div class="flex items-center justify-between gap-2 relative" style="z-index:1">
             <div class="flex items-center gap-2 min-w-0">
-              <span class="w-2 h-2 rounded-full shrink-0"
-                :class="a.status==='OK' ? 'bg-emerald-400' : (a.status==='PAUSED' ? 'bg-amber-400' : (a.status==='VETO' || a.status==='WARN' ? 'bg-rose-400' : 'bg-slate-500'))"></span>
-              <span class="font-semibold text-xs truncate" style="color: var(--text-heading);" x-text="a.name"></span>
+              <span class="pulse" :class="a.status === 'OK' ? '' : (a.status === 'PAUSED' ? 'warn' : (a.status === 'VETO' || a.status === 'WARN' ? 'bad' : ''))" :style="a.status === 'OK' || a.status === 'PAUSED' || a.status === 'VETO' || a.status === 'WARN' ? '' : 'background:var(--muted)'"></span>
+              <span class="font-semibold text-[12.5px] t-head truncate-1" x-text="a.name"></span>
             </div>
-            <span class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-500/20" style="color: var(--text-muted);" x-text="a.layer.split('_')[0]"></span>
+            <span class="chip" x-text="a.layer.split('_')[0]"></span>
           </div>
-          <div class="text-[11px]" style="color: var(--text-muted);" x-text="a.title"></div>
-          <div class="text-[10px] mono truncate text-sky-400" x-text="a.last_summary"></div>
-          <div class="pt-1 flex items-center justify-between">
-            <span class="text-[9px] mono" style="color: var(--text-muted);" x-text="a.status + (a.protected ? ' · PROTECTED' : '')"></span>
-            <button x-show="!a.protected" @click="toggleAgent(a)" class="text-[10px] font-semibold hover:underline" :class="a.status==='PAUSED' ? 'text-emerald-400' : 'text-amber-400'" x-text="a.status==='PAUSED' ? 'Resume' : 'Pause'"></button>
+          <div class="text-[11.5px] t-muted relative" style="z-index:1" x-text="a.title"></div>
+          <div class="num text-[10.5px] ice truncate-1 relative" style="z-index:1" x-text="a.last_summary"></div>
+          <div class="pt-1 flex items-center justify-between relative" style="z-index:1">
+            <span class="num text-[10px] t-muted" x-text="a.status + (a.protected ? ' · PROTECTED' : '')"></span>
+            <button type="button" x-show="!a.protected" @click="toggleAgent(a)" class="text-[11px] font-bold hover:underline" :class="a.status === 'PAUSED' ? 'up' : 'gold'" x-text="a.status === 'PAUSED' ? 'Resume' : 'Pause'"></button>
           </div>
         </div>
       </template>
     </div>
-  </div>
+  </section>
 
-  <!-- Live Inter-Agent Feed -->
-  <div class="zm-card p-5 space-y-2.5">
-    <h2 class="text-sm font-semibold" style="color: var(--text-heading);">Live Agent Messages</h2>
-    <div x-show="messages.length === 0" class="text-xs py-6 text-center" style="color: var(--text-muted);">No agent messages logged yet.</div>
-    <div class="space-y-1.5 text-xs mono max-h-80 overflow-y-auto">
+  <section class="card p-4 md:p-6 space-y-3">
+    <h2 class="h-title text-[16px] font-semibold flex items-center gap-2"><span class="pulse"></span>Live agent messages</h2>
+    <div x-show="messages.length === 0" class="text-[12.5px] py-8 text-center t-muted">No agent messages logged yet.</div>
+    <div class="space-y-1.5 max-h-96 overflow-y-auto pr-1">
       <template x-for="m in messages" :key="m.id">
-        <div class="zm-card-soft px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <span class="font-bold text-sky-400" x-text="m.from_agent"></span>
-            <span style="color: var(--text-muted);"> → </span>
-            <span class="font-semibold" style="color: var(--text-heading);" x-text="m.to_agent"></span>
-            <span class="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-slate-500/20" x-text="m.kind"></span>
-            <span class="ml-2" style="color: var(--text);" x-text="m.message"></span>
-          </div>
-          <span class="text-[10px]" style="color: var(--text-muted);" x-text="ZM.fmtTime(m.created_at)"></span>
+        <div class="tile flex flex-wrap items-center justify-between gap-2 num text-[12px]">
+          <div class="min-w-0"><span class="font-bold ice" x-text="m.from_agent"></span><span class="t-muted"> → </span><span class="font-semibold t-head" x-text="m.to_agent"></span><span class="chip ml-2" x-text="m.kind"></span><span class="ml-2" x-text="m.message"></span></div>
+          <span class="text-[10.5px] t-muted" x-text="ZM.fmtTime(m.created_at)"></span>
         </div>
       </template>
     </div>
-  </div>
+  </section>
 </div>
 {% endblock %}
 
@@ -105,26 +92,24 @@
     return {
       agents: [], messages: [], pendingFixes: [], llmProviders: [], dailyPlan: null,
       async load() {
-        const r = await fetch("/api/owner/company");
-        if (!r.ok) return;
-        const d = await r.json();
+        const d = await ZM.get("/api/owner/company");
+        if (!d) return;
         this.agents = d.agents || [];
         this.messages = d.recent_messages || [];
         this.pendingFixes = d.pending_fixes || [];
         this.llmProviders = (d.llm_health && d.llm_health.providers) || [];
         this.dailyPlan = d.daily_plan;
+        if (!this._poll) this._poll = ZM.poll(() => this.load(), 20000);
       },
       async toggleAgent(a) {
         const act = a.status === "PAUSED" ? "unpause" : "pause";
-        await fetch(`/api/owner/agents/${encodeURIComponent(a.name)}/${act}`, { method: "POST" });
+        const r = await ZM.send(`/api/owner/agents/${encodeURIComponent(a.name)}/${act}`, "POST");
+        ZM.toast(r.ok ? `${a.name} ${act}d` : "Action failed", r.ok ? "ok" : "err");
         await this.load();
       },
       async resolveFix(id, decision) {
-        await fetch(`/api/owner/fixes/${id}/resolve`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ decision }),
-        });
+        const r = await ZM.send(`/api/owner/fixes/${id}/resolve`, "POST", { decision });
+        ZM.toast(r.ok ? `Fix ${decision.toLowerCase()}` : "Action failed", r.ok ? "ok" : "err");
         await this.load();
       },
     };

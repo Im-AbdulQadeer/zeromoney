@@ -1,74 +1,61 @@
 {% extends "base.html" %}
 {% block title %}Shadow Lab — Owner Console{% endblock %}
+{% block mobile_title %}Shadow{% endblock %}
 {% block page_title %}Shadow R&amp;D Arena{% endblock %}
 
 {% block content %}
-<div x-data="shadowPage()" x-init="load()" class="space-y-5">
-  <div class="zm-card p-4 text-xs" style="color: var(--text-muted);">
-    Daily AI-invented strategies test live in isolation without touching Account A or B. Gate: <strong class="text-sky-400">25+ trades · Net ROI &gt; 0% · PF ≥ 1.30 · Max DD ≤ 10%</strong>.
-  </div>
+<div x-data="shadowPage()" x-init="load()" class="stagger space-y-5">
+  <section class="card spot p-5 md:p-6">
+    <div class="relative flex flex-wrap items-center gap-x-6 gap-y-3" style="z-index:1">
+      <div class="flex items-center gap-3"><div class="w-10 h-10 rounded-2xl grid place-items-center" style="background:rgb(var(--c-gold)/.14);border:1px solid rgb(var(--c-gold)/.3)"><i data-lucide="layers" class="w-5 h-5 gold"></i></div><div><div class="eyebrow gold">Promotion gate</div><div class="text-[12.5px] t-muted mt-0.5">Daily AI-invented strategies test live in isolation without touching Account A or B.</div></div></div>
+      <div class="flex flex-wrap gap-2 ml-auto"><span class="chip chip-lg num">25+ trades</span><span class="chip chip-lg chip-up num">Net ROI &gt; 0%</span><span class="chip chip-lg chip-ice num">PF ≥ 1.30</span><span class="chip chip-lg chip-gold num">Max DD ≤ 10%</span></div>
+    </div>
+  </section>
 
-  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+  <div x-show="loaded && strategies.length === 0" x-cloak class="card p-12 text-center text-[13px] t-muted">No shadow strategies are testing yet.</div>
+
+  <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
     <template x-for="s in strategies" :key="s.id">
-      <div class="zm-card p-5 space-y-3">
-        <div class="flex items-start justify-between gap-2">
-          <div>
-            <div class="font-bold mono text-sm" style="color: var(--text-heading);" x-text="s.name"></div>
-            <div class="text-xs" style="color: var(--text-muted);" x-text="s.technique_name"></div>
-          </div>
-          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full"
-            :class="s.status==='PROMOTED' ? 'bg-emerald-500/20 text-emerald-400' : (s.status==='TESTING' ? 'bg-sky-500/20 text-sky-400' : 'bg-rose-500/20 text-rose-400')"
-            x-text="s.status"></span>
+      <article class="card spot lift p-5 space-y-4 rise">
+        <div class="flex items-start justify-between gap-3 relative" style="z-index:1">
+          <div class="min-w-0"><div class="num font-bold text-[14.5px] t-head truncate-1" x-text="s.name"></div><div class="text-[12px] t-muted mt-0.5" x-text="s.technique_name"></div></div>
+          <span class="chip chip-lg" :class="s.status === 'PROMOTED' ? 'chip-up' : (s.status === 'TESTING' ? 'chip-ice' : 'chip-down')" x-text="s.status"></span>
         </div>
-
-        <div class="grid grid-cols-4 gap-2 text-center text-xs mono">
-          <div class="zm-card-soft p-2"><div class="text-[10px]" style="color: var(--text-muted);">Trades</div><div class="font-bold" x-text="s.closed_trades + '/25'"></div></div>
-          <div class="zm-card-soft p-2"><div class="text-[10px]" style="color: var(--text-muted);">Win %</div><div class="font-bold" x-text="ZM.fmtNum(s.win_rate * 100, 1) + '%'"></div></div>
-          <div class="zm-card-soft p-2"><div class="text-[10px]" style="color: var(--text-muted);">ROI %</div><div class="font-bold" :class="s.net_roi_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(s.net_roi_pct >= 0 ? '+' : '') + ZM.fmtNum(s.net_roi_pct, 2) + '%'"></div></div>
-          <div class="zm-card-soft p-2"><div class="text-[10px]" style="color: var(--text-muted);">PF / DD</div><div class="font-bold" x-text="ZM.fmtNum(s.profit_factor, 2) + ' / ' + ZM.fmtNum(s.max_drawdown_pct, 1) + '%'"></div></div>
+        <div class="grid grid-cols-4 gap-2 text-center relative" style="z-index:1">
+          <div class="tile"><span class="lbl">Trades</span><div class="v num" x-text="s.closed_trades + '/25'"></div></div>
+          <div class="tile"><span class="lbl">Win %</span><div class="v num" x-text="ZM.fmtNum(s.win_rate * 100, 1) + '%'"></div></div>
+          <div class="tile"><span class="lbl">ROI %</span><div class="v num" :class="ZM.cls(s.net_roi_pct)" x-text="ZM.fmtPct(s.net_roi_pct, 2)"></div></div>
+          <div class="tile"><span class="lbl">PF / DD</span><div class="v num text-[11.5px]" x-text="ZM.fmtNum(s.profit_factor, 2) + ' / ' + ZM.fmtNum(s.max_drawdown_pct, 1) + '%'"></div></div>
         </div>
-
-        <div x-show="s.status === 'TESTING'">
-          <div class="w-full h-1.5 rounded-full overflow-hidden bg-slate-700/40">
-            <div class="h-full bg-sky-400 rounded-full" :style="'width:' + Math.min(100, (s.closed_trades / 25) * 100) + '%'"></div>
-          </div>
-          <div class="mt-3 flex gap-2">
-            <button @click="act(s.id, 'promote')" class="px-3 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30">Promote to A</button>
-            <button @click="act(s.id, 'archive')" class="px-3 py-1 rounded-lg text-[11px] font-semibold bg-rose-500/20 text-rose-400 hover:bg-rose-500/30">Archive</button>
-          </div>
+        <div x-show="s.status === 'TESTING'" class="relative space-y-3" style="z-index:1">
+          <div><div class="flex justify-between lbl mb-1.5"><span>Gate progress</span><span class="num" x-text="Math.min(100, Math.round((s.closed_trades / 25) * 100)) + '%'"></span></div><div class="meter ice"><i :style="'width:' + Math.min(100, (s.closed_trades / 25) * 100) + '%'"></i></div></div>
+          <div class="flex gap-2"><button type="button" @click="act(s.id, 'promote')" class="btn btn-profit btn-sm flex-1">Promote to A</button><button type="button" @click="act(s.id, 'archive')" class="btn btn-loss btn-sm flex-1">Archive</button></div>
         </div>
-      </div>
+      </article>
     </template>
-  </div>
+  </section>
 
-  <div class="zm-card p-4 overflow-x-auto">
-    <h2 class="text-sm font-semibold mb-3" style="color: var(--text-heading);">Recent Shadow Trades</h2>
-    <table class="w-full text-xs text-left mono">
-      <thead class="uppercase text-[10px] border-b" style="color: var(--text-muted); border-color: var(--border);">
-        <tr>
-          <th class="py-2 pr-3">Strat #</th>
-          <th class="py-2 px-3">Coin</th>
-          <th class="py-2 px-3">Side</th>
-          <th class="py-2 px-3 text-right">Entry</th>
-          <th class="py-2 px-3 text-right">PnL</th>
-          <th class="py-2 pl-3 text-right">Status</th>
-        </tr>
-      </thead>
-      <tbody class="divide-y" style="border-color: var(--border);">
-        <template x-for="t in recentTrades" :key="t.id">
-          <tr>
-            <td class="py-2 pr-3" x-text="'#' + t.strategy_id"></td>
-            <td class="py-2 px-3 font-semibold" x-text="t.symbol"></td>
-            <td class="py-2 px-3" :class="t.side==='LONG' ? 'text-emerald-400' : 'text-rose-400'" x-text="t.side"></td>
-            <td class="py-2 px-3 text-right" x-text="ZM.fmtPrice(t.entry_price)"></td>
-            <td class="py-2 px-3 text-right font-semibold" :class="t.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(t.pnl >= 0 ? '+' : '') + ZM.fmtNum(t.pnl, 3)"></td>
-            <td class="py-2 pl-3 text-right" x-text="t.status"></td>
-          </tr>
-        </template>
-      </tbody>
-    </table>
-    <div x-show="recentTrades.length === 0" class="text-xs py-8 text-center" style="color: var(--text-muted);">No shadow trades opened yet.</div>
-  </div>
+  <section class="card p-4 md:p-5">
+    <div class="flex items-center justify-between mb-3 px-1"><h2 class="h-title text-[16px] font-semibold">Recent shadow trades</h2><span class="chip num" x-text="recentTrades.length"></span></div>
+    <div class="overflow-x-auto">
+      <table class="tbl">
+        <thead><tr><th>Strat #</th><th>Coin</th><th>Side</th><th class="r">Entry</th><th class="r">PnL</th><th class="r">Status</th></tr></thead>
+        <tbody>
+          <template x-for="t in recentTrades" :key="t.id">
+            <tr>
+              <td class="num" x-text="'#' + t.strategy_id"></td>
+              <td class="num font-semibold t-head" x-text="t.symbol"></td>
+              <td><span class="chip" :class="t.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="t.side"></span></td>
+              <td class="r num" x-text="ZM.fmtPrice(t.entry_price)"></td>
+              <td class="r num font-semibold" :class="ZM.cls(t.pnl)" x-text="ZM.fmtSigned(t.pnl, 3)"></td>
+              <td class="r"><span class="chip" x-text="t.status"></span></td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+    <div x-show="recentTrades.length === 0" class="text-[12.5px] py-10 text-center t-muted">No shadow trades opened yet.</div>
+  </section>
 </div>
 {% endblock %}
 
@@ -76,13 +63,15 @@
 <script>
   function shadowPage() {
     return {
-      strategies: [], recentTrades: [],
+      strategies: [], recentTrades: [], loaded: false,
       async load() {
-        const r = await fetch("/api/owner/shadow");
-        if (r.ok) { const d = await r.json(); this.strategies = d.strategies || []; this.recentTrades = d.recent_trades || []; }
+        const d = await ZM.get("/api/owner/shadow");
+        if (d) { this.strategies = d.strategies || []; this.recentTrades = d.recent_trades || []; }
+        this.loaded = true;
       },
       async act(id, action) {
-        const r = await fetch(`/api/owner/shadow/${id}/${action}`, { method: "POST" });
+        const r = await ZM.send(`/api/owner/shadow/${id}/${action}`, "POST");
+        ZM.toast(r.ok ? (action === "promote" ? "Strategy promoted to Account A" : "Strategy archived") : "Action failed", r.ok ? "ok" : "err");
         if (r.ok) await this.load();
       },
     };

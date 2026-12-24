@@ -2,47 +2,120 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Sign In — Zero Money Trading Terminal</title>
+  <meta name="theme-color" content="#04050a">
   <link rel="icon" type="image/png" href="/static/img/logo-icon.png">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="apple-touch-icon" href="/static/img/logo-icon.png">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
   <link rel="stylesheet" href="/static/css/app.css">
   <script src="/static/js/app.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+  <style>
+    .cndl { position: absolute; bottom: 0; width: 14px; border-radius: 4px; transform-origin: bottom; animation: cndl 5s ease-in-out infinite alternate; opacity: .9; }
+    .cndl::before { content: ""; position: absolute; left: 50%; width: 2px; margin-left: -1px; top: -26%; bottom: -14%; background: inherit; opacity: .7; }
+    @keyframes cndl { from { transform: scaleY(.82); } to { transform: scaleY(1.08); } }
+    .shake { animation: shake .45s; }
+    @keyframes shake { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
+  </style>
 </head>
-<body class="min-h-screen flex items-center justify-center p-4" style="background: radial-gradient(circle at top, rgba(56,189,248,0.12), transparent 55%), var(--bg);">
-  <div x-data="loginForm()" class="w-full max-w-md zm-card p-7 shadow-2xl">
-    <div class="flex flex-col items-center text-center mb-6">
-      <img src="/static/img/logo-banner.png" alt="Zero Money Trading Terminal" class="w-full max-w-[300px] h-auto rounded-xl mb-4 bg-black/30 p-2">
-      <p class="text-sm" style="color: var(--text-muted);">Live Binance Futures prices · Paper trading only</p>
-    </div>
+<body>
+  <div class="scene" aria-hidden="true"><span class="orb o1"></span><span class="orb o2"></span></div>
 
-    <form @submit.prevent="submit" class="space-y-4">
-      <div>
-        <label class="block text-xs font-medium mb-1.5" style="color: var(--text-muted);">Email</label>
-        <input x-model="email" type="email" required autocomplete="email" placeholder="you@example.com" class="zm-input w-full px-3.5 py-2.5 text-sm">
+  <div class="login-wrap" x-data="loginForm()" x-init="init()">
+    <!-- ===== Brand stage (desktop) ===== -->
+    <section class="hidden lg:flex p-5">
+      <div class="stage-dark w-full flex flex-col justify-between p-10">
+        <div id="candles" class="candle-bg" aria-hidden="true"></div>
+        <div class="relative flex items-center justify-between">
+          <img src="/static/img/logo-icon.png" alt="Zero Money" class="logo-icon w-12 h-12">
+          <span class="chip chip-lg chip-up"><span class="pulse"></span>PAPER · LIVE FEEDS</span>
+        </div>
+        <div class="relative">
+          <img src="/static/img/logo-banner.png" alt="Zero Money Trading Terminal" class="w-full max-w-[560px] h-auto float" style="filter: drop-shadow(0 30px 60px rgba(0,0,0,.6))">
+          <p class="mt-6 max-w-md text-[15px] leading-relaxed" style="color:#a7afc6">Live Binance Futures prices. Disciplined trade plans. Honest, risk-free paper performance — learn the game without risking a single dollar.</p>
+          <div class="mt-7 grid grid-cols-3 gap-3 max-w-lg">
+            <div class="tile" style="background:rgba(255,255,255,.04)"><span class="lbl" style="color:#8a93ad">Market feed</span><div class="v num" style="color:#00e676">24 / 7</div></div>
+            <div class="tile" style="background:rgba(255,255,255,.04)"><span class="lbl" style="color:#8a93ad">Timeframes</span><div class="v num" style="color:#f6be48">1m → 1d</div></div>
+            <div class="tile" style="background:rgba(255,255,255,.04)"><span class="lbl" style="color:#8a93ad">Real risk</span><div class="v num" style="color:#f6f7fc">$0.00</div></div>
+          </div>
+        </div>
+        <div class="relative text-[11px]" style="color:#6c7590">Zero Money Trading Terminal · V2</div>
       </div>
-      <div>
-        <label class="block text-xs font-medium mb-1.5" style="color: var(--text-muted);">Password</label>
-        <input x-model="password" type="password" required autocomplete="current-password" placeholder="••••••••" class="zm-input w-full px-3.5 py-2.5 text-sm">
-      </div>
-      <div x-show="error" x-text="error" class="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/25 rounded-lg px-3 py-2"></div>
-      <button :disabled="loading" type="submit" class="w-full py-2.5 rounded-xl font-semibold text-sm text-white bg-sky-500 hover:bg-sky-400 transition disabled:opacity-50">
-        <span x-text="loading ? 'Signing in...' : 'Sign In'"></span>
-      </button>
-    </form>
+    </section>
 
-    <div class="mt-6 pt-4 border-t flex items-center justify-between text-xs" style="border-color: var(--border); color: var(--text-muted);">
-      <a href="/about" class="hover:text-sky-400 transition">About this terminal</a>
-      <a href="/upcoming" class="hover:text-sky-400 transition">Roadmap</a>
-    </div>
+    <!-- ===== Sign-in panel ===== -->
+    <section class="relative flex items-center justify-center p-5 sm:p-8">
+      <button type="button" class="btn btn-icon theme-btn absolute top-5 right-5" onclick="ZM.toggleTheme(event)" aria-label="Toggle theme"><i data-lucide="sun" class="w-4 h-4"></i></button>
+      <div class="w-full max-w-[420px] page-in">
+        <div class="lg:hidden flex flex-col items-center mb-7">
+          <span class="logo-chip"><img src="/static/img/logo-wordmark.png" alt="Zero Money Trading Terminal" class="h-14 w-auto object-contain"></span>
+        </div>
+
+        <div class="card spot p-7 sm:p-8" :class="shake ? 'shake' : ''">
+          <div class="eyebrow gold">Secure access</div>
+          <h1 class="h-title text-[30px] font-semibold mt-1.5">Welcome back</h1>
+          <p class="mt-1 text-[13px] t-muted">Sign in to your terminal. Prices are live — the money is not.</p>
+
+          <form @submit.prevent="submit" class="mt-7 space-y-4" novalidate>
+            <div>
+              <label class="lbl block mb-1.5" for="em">Email</label>
+              <div class="field"><i data-lucide="mail" class="ico"></i><input id="em" x-model="email" type="email" required autocomplete="email" placeholder="you@example.com" class="input"></div>
+            </div>
+            <div>
+              <label class="lbl block mb-1.5" for="pw">Password</label>
+              <div class="field">
+                <i data-lucide="lock" class="ico"></i>
+                <input id="pw" x-model="password" :type="show ? 'text' : 'password'" required autocomplete="current-password" placeholder="••••••••" class="input" style="padding-right:64px" @keyup="caps = $event.getModifierState && $event.getModifierState('CapsLock')">
+                <button type="button" @click="show = !show" class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-semibold t-muted hover:text-white px-2 py-1 rounded-lg" x-text="show ? 'Hide' : 'Show'"></button>
+              </div>
+              <div x-show="caps" x-cloak class="mt-1.5 text-[11px] gold">Caps Lock is on.</div>
+            </div>
+            <div x-show="error" x-cloak x-text="error" class="text-[12px] rounded-xl px-3.5 py-2.5 down" style="background:rgb(var(--c-loss)/.1);border:1px solid rgb(var(--c-loss)/.3)"></div>
+            <button :disabled="loading" type="submit" class="btn btn-gold w-full" style="height:46px;font-size:14px">
+              <svg x-show="loading" x-cloak class="w-4 h-4 spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 3a9 9 0 1 0 9 9" stroke-linecap="round"/></svg>
+              <span x-text="loading ? 'Authenticating…' : 'Sign in'"></span>
+            </button>
+          </form>
+
+          <div class="mt-7 pt-5 border-t hair flex items-center justify-between text-[12px] t-muted">
+            <a href="/about" class="hover:text-white transition">About the terminal</a>
+            <a href="/upcoming" class="hover:text-white transition">Roadmap →</a>
+          </div>
+        </div>
+        <p class="mt-5 text-center text-[11px] t-muted">Paper trading only · No real orders are ever placed.</p>
+      </div>
+    </section>
   </div>
 
   <script>
     function loginForm() {
       return {
-        email: "", password: "", error: "", loading: false,
+        email: "", password: "", error: "", loading: false, show: false, caps: false, shake: false,
+        init() {
+          const box = document.getElementById("candles");
+          if (!box) return;
+          const n = Math.max(14, Math.floor(window.innerWidth / 70));
+          let h = 24 + Math.random() * 20;
+          for (let i = 0; i < n; i++) {
+            h = Math.max(10, Math.min(70, h + (Math.random() - 0.46) * 16));
+            const up = Math.random() > 0.42;
+            const el = document.createElement("i");
+            el.className = "cndl";
+            el.style.left = (i / n) * 100 + "%";
+            el.style.height = h + "%";
+            el.style.width = "clamp(8px, 1.1vw, 16px)";
+            el.style.animationDelay = (-Math.random() * 5) + "s";
+            el.style.animationDuration = (3 + Math.random() * 4) + "s";
+            el.style.background = up ? "rgba(0,230,118,.55)" : "rgba(255,56,92,.5)";
+            box.appendChild(el);
+          }
+        },
         async submit() {
           this.error = ""; this.loading = true;
           try {
@@ -52,7 +125,11 @@
               body: JSON.stringify({ email: this.email, password: this.password }),
             });
             const d = await r.json().catch(() => ({}));
-            if (!r.ok) { this.error = d.detail || "Invalid email or password."; return; }
+            if (!r.ok) {
+              this.error = (typeof d.detail === "string" && d.detail) || "Invalid email or password.";
+              this.shake = true; setTimeout(() => (this.shake = false), 500);
+              return;
+            }
             window.location.href = "/";
           } catch (_) {
             this.error = "Network error. Please retry.";

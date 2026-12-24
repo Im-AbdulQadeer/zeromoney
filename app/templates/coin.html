@@ -7,300 +7,400 @@
 {% endblock %}
 
 {% block content %}
-<div x-data="coinPage('{{ symbol }}')" x-init="load()" class="space-y-5">
-  <!-- 1. Header: Coin Name, Live 2s Price, 24h %, Circular Score Ring, Follow Star -->
-  <div class="zm-card p-5 flex flex-wrap items-center justify-between gap-4">
-    <div>
-      <div class="flex items-center gap-2.5">
-        <span class="text-2xl md:text-3xl font-bold mono" style="color: var(--text-heading);">{{ symbol }}</span>
-        <span x-show="coin.is_eligible" class="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-semibold">Safe · Eligible</span>
-        <span x-show="!coin.is_eligible && coin.symbol" class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-500/20 text-slate-400">Blocked</span>
-      </div>
-      <div class="mt-1.5 flex items-center gap-3 mono">
-        <span class="text-2xl font-bold" style="color: var(--text-heading);" x-text="ZM.fmtPrice(coin.last_price)"></span>
-        <span class="text-sm font-bold px-2 py-0.5 rounded-lg"
-          :class="(coin.change_24h_pct || 0) >= 0 ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'"
-          x-text="coin.change_24h_pct != null ? ((coin.change_24h_pct >= 0 ? '+' : '') + ZM.fmtNum(coin.change_24h_pct, 2) + '%') : '—'"></span>
-        <span class="text-xs hidden sm:inline" style="color: var(--text-muted);" x-text="'Vol ' + ZM.fmtVol(coin.volume_24h)"></span>
-      </div>
-    </div>
+<div x-data="coinPage('{{ symbol }}')" x-init="load()" class="stagger space-y-5">
 
-    <div class="flex items-center gap-3">
-      <div class="relative w-14 h-14 flex items-center justify-center">
-        <svg class="w-14 h-14 -rotate-90" viewBox="0 0 40 40">
-          <circle cx="20" cy="20" r="16" stroke="rgba(148,163,184,0.2)" stroke-width="3.2" fill="none"></circle>
-          <circle cx="20" cy="20" r="16" :stroke="(score || 0) >= 78 ? '#10b981' : '#38bdf8'" stroke-width="3.2" fill="none" stroke-linecap="round" :stroke-dasharray="((score || 0) * 1.005) + ' 101'"></circle>
-        </svg>
-        <span class="absolute text-sm font-bold mono" x-text="score !== null ? score : '—'"></span>
+  <!-- ===== Header: identity, live price, score, follow ===== -->
+  <section class="card spot p-5 md:p-6">
+    <div class="flex flex-wrap items-center justify-between gap-5 relative" style="z-index:1">
+      <div class="flex items-center gap-4 min-w-0">
+        <a href="/" class="btn btn-icon btn-sm" style="width:34px" aria-label="Back to home"><i data-lucide="chevron-right" class="w-4 h-4" style="transform:rotate(180deg)"></i></a>
+        <div class="avatar-coin" style="width:54px;height:54px;border-radius:18px;font-size:15px">{{ symbol[:4] }}</div>
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h2 class="num text-[24px] md:text-[28px] font-bold t-head leading-none">{{ symbol }}</h2>
+            <span x-show="coin.is_eligible" x-cloak class="chip chip-up">SAFE · ELIGIBLE</span>
+            <span x-show="!coin.is_eligible && coin.symbol" x-cloak class="chip">BLOCKED</span>
+          </div>
+          <div class="mt-2.5 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <span class="disp text-[34px] md:text-[42px] font-semibold t-head leading-none" x-tick:price="coin.last_price"></span>
+            <span class="chip chip-lg num" :class="(coin.change_24h_pct || 0) >= 0 ? 'chip-up' : 'chip-down'" x-text="ZM.fmtPct(coin.change_24h_pct)"></span>
+            <span class="num text-[12px] t-muted hidden sm:inline" x-text="'24h Vol ' + ZM.fmtVol(coin.volume_24h)"></span>
+          </div>
+        </div>
       </div>
-      <button @click="togglePin()" class="px-3.5 py-2 rounded-xl text-xs font-semibold border transition"
-        :class="pinned ? 'bg-amber-500/20 border-amber-400/50 text-amber-300' : 'border-white/15 text-slate-300 hover:border-sky-400/40'"
-        x-text="pinned ? '★ Following' : '☆ Follow'"></button>
-    </div>
-  </div>
 
-  <!-- 2. Big Candlestick Chart (6 TFs + Indicators On/Clean View + Pinch-Zoom + Fullscreen) -->
-  <div id="chart-shell" :class="fullscreen ? 'fixed inset-0 z-50 rounded-none p-4 flex flex-col' : 'zm-card p-3 md:p-4'" style="background: var(--surface-solid);">
-    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-      <div class="inline-flex gap-1 p-1 zm-card-soft rounded-xl text-xs font-semibold overflow-x-auto no-scrollbar">
-        <template x-for="tf in ['1m', '5m', '15m', '1h', '4h', '1d']" :key="tf">
-          <button @click="interval=tf; loadChart()" :class="interval===tf ? 'bg-sky-500 text-white shadow' : 'text-slate-400'" class="px-2.5 py-1 rounded-lg uppercase transition" x-text="tf"></button>
-        </template>
-      </div>
-      <div class="flex items-center gap-2 text-xs font-semibold">
-        <button @click="indicatorsOn = !indicatorsOn; renderChart()" :class="indicatorsOn ? 'bg-sky-500/20 border-sky-400/50 text-sky-300' : 'zm-card-soft text-slate-400'" class="px-3 py-1.5 rounded-xl border transition" x-text="indicatorsOn ? 'Indicators: ON (EMA·RSI·MACD)' : 'Clean View'"></button>
-        <button @click="toggleFullscreen()" class="zm-card-soft px-3 py-1.5 rounded-xl hover:text-sky-400 transition" x-text="fullscreen ? 'Exit Fullscreen' : '⛶ Fullscreen'"></button>
+      <div class="flex items-center gap-4">
+        <div class="text-right hidden sm:block"><div class="eyebrow">AI score</div><div class="text-[11px] t-muted mt-0.5" x-text="(score || 0) >= 78 ? 'High conviction' : 'Developing'"></div></div>
+        <div class="ring-wrap" style="width:62px;height:62px" :class="(score || 0) >= 78 ? 'up' : 'ice'">
+          <svg class="rg" width="62" height="62" viewBox="0 0 40 40"><circle class="ring-bg" cx="20" cy="20" r="16" stroke-width="3.2"></circle><circle class="ring-fg" cx="20" cy="20" r="16" stroke="currentColor" stroke-width="3.2" :stroke-dasharray="ZM.ringDash(score)"></circle></svg>
+          <span class="ring-n text-[15px]" x-text="score !== null ? score : '—'"></span>
+        </div>
+        <button type="button" @click="togglePin()" class="btn" :class="pinned ? 'btn-on' : ''" x-text="pinned ? '★ Following' : '☆ Follow'"></button>
       </div>
     </div>
+  </section>
 
-    <div id="tv-chart" :class="fullscreen ? 'flex-1 min-h-[300px]' : 'w-full h-[360px] md:h-[460px]'" class="rounded-xl overflow-hidden touch-pan-y"></div>
-    <div x-show="indicatorsOn" class="mt-2 space-y-2">
-      <div class="text-[10px] mono px-1" style="color: var(--text-muted);">RSI (14)</div>
-      <div id="tv-rsi" class="w-full h-[110px] rounded-xl overflow-hidden"></div>
-      <div class="text-[10px] mono px-1" style="color: var(--text-muted);">MACD (12, 26, 9)</div>
-      <div id="tv-macd" class="w-full h-[120px] rounded-xl overflow-hidden"></div>
-    </div>
-  </div>
+  <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_390px] gap-5 items-start">
+    <!-- ===== Chart ===== -->
+    <section id="chart-shell" class="card p-3 md:p-4 min-w-0" :class="fullscreen ? 'chart-full' : ''">
+      <div class="flex flex-wrap items-center justify-between gap-2.5 mb-3">
+        <div class="seg" role="tablist" aria-label="Timeframe">
+          <button type="button" class="seg-b num" :class="interval === '1m' ? 'on on-gold' : ''" @click="setTf('1m')">1m</button>
+          <button type="button" class="seg-b num" :class="interval === '5m' ? 'on on-gold' : ''" @click="setTf('5m')">5m</button>
+          <button type="button" class="seg-b num" :class="interval === '15m' ? 'on on-gold' : ''" @click="setTf('15m')">15m</button>
+          <button type="button" class="seg-b num" :class="interval === '1h' ? 'on on-gold' : ''" @click="setTf('1h')">1h</button>
+          <button type="button" class="seg-b num" :class="interval === '4h' ? 'on on-gold' : ''" @click="setTf('4h')">4h</button>
+          <button type="button" class="seg-b num" :class="interval === '1d' ? 'on on-gold' : ''" @click="setTf('1d')">1d</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" @click="toggleIndicators()" class="btn btn-sm" :class="indicatorsOn ? 'btn-on' : ''"><i data-lucide="activity" class="w-3.5 h-3.5"></i><span x-text="indicatorsOn ? 'Indicators: ON (EMA·RSI·MACD)' : 'Clean View'"></span></button>
+          <button type="button" @click="toggleFullscreen()" class="btn btn-sm"><i data-lucide="maximize-2" class="w-3.5 h-3.5"></i><span x-text="fullscreen ? 'Exit Fullscreen' : 'Fullscreen'"></span></button>
+        </div>
+      </div>
 
-  <!-- 3. BUY / SELL / HOLD + Candle Close Timer Chips -->
-  <div class="zm-card p-4 flex flex-wrap items-center justify-between gap-3">
-    <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
-      <span class="px-4 py-1.5 rounded-xl transition" :class="verdict==='BUY' ? 'bg-emerald-500 text-white shadow' : 'zm-card-soft text-slate-400'">BUY</span>
-      <span class="px-4 py-1.5 rounded-xl transition" :class="verdict==='SELL' ? 'bg-rose-500 text-white shadow' : 'zm-card-soft text-slate-400'">SELL</span>
-      <span class="px-4 py-1.5 rounded-xl transition" :class="verdict==='HOLD' ? 'bg-sky-500 text-white shadow' : 'zm-card-soft text-slate-400'">HOLD</span>
-    </div>
-    <div class="flex flex-wrap items-center gap-2 text-[11px] mono">
-      <span class="zm-card-soft px-3 py-1.5" x-text="interval + ' candle closes in ' + ZM.candleCountdown(interval, nowTick)"></span>
-      <template x-if="signal">
-        <span class="px-3 py-1.5 rounded-xl font-semibold"
-          :class="sigTimer.expired ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30' : (sigTimer.forming ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30' : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30')"
-          x-text="sigTimer.text"></span>
+      <div x-show="indicatorsOn" x-cloak class="flex flex-wrap items-center gap-2 mb-3">
+        <button type="button" class="chip chip-lg cursor-pointer" :class="ind.ema ? 'chip-ice' : ''" @click="toggleInd('ema')">EMA 20 / 50</button>
+        <button type="button" class="chip chip-lg cursor-pointer" :class="ind.rsi ? 'chip-gold' : ''" @click="toggleInd('rsi')">RSI 14</button>
+        <button type="button" class="chip chip-lg cursor-pointer" :class="ind.macd ? 'chip-up' : ''" @click="toggleInd('macd')">MACD 12·26·9</button>
+      </div>
+
+      <div class="chart-box" style="background:var(--surface-2);border:1px solid var(--border)" :class="fullscreen ? 'flex-1 flex flex-col min-h-0' : ''">
+        <div class="chart-legend num" x-show="legend" x-cloak>
+          <span class="t-head font-semibold">{{ symbol }} · <span x-text="interval"></span></span>
+          <template x-if="legend"><span class="flex gap-3"><span>O <b class="t-head" x-text="ZM.fmtPrice(legend.o)"></b></span><span>H <b class="up" x-text="ZM.fmtPrice(legend.h)"></b></span><span>L <b class="down" x-text="ZM.fmtPrice(legend.l)"></b></span><span>C <b :class="ZM.cls(legend.c - legend.o)" x-text="ZM.fmtPrice(legend.c)"></b></span></span></template>
+        </div>
+        <div id="tv-chart" class="chart-main w-full touch-pan-y" :class="fullscreen ? '' : 'h-[380px] md:h-[500px]'" :style="fullscreen ? 'flex:1 1 auto;min-height:260px' : ''"></div>
+        <div x-show="loading" x-cloak class="absolute inset-0 grid place-items-center" style="background:color-mix(in srgb, var(--surface-solid) 60%, transparent)"><svg class="w-6 h-6 spin gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 3a9 9 0 1 0 9 9" stroke-linecap="round"/></svg></div>
+      </div>
+
+      <div x-show="indicatorsOn && ind.rsi" x-cloak class="mt-3">
+        <div class="lbl px-1 mb-1 num">RSI (14)</div>
+        <div class="chart-box" style="background:var(--surface-2);border:1px solid var(--border)"><div id="tv-rsi" class="w-full" style="height:110px"></div></div>
+      </div>
+      <div x-show="indicatorsOn && ind.macd" x-cloak class="mt-3">
+        <div class="lbl px-1 mb-1 num">MACD (12, 26, 9)</div>
+        <div class="chart-box" style="background:var(--surface-2);border:1px solid var(--border)"><div id="tv-macd" class="w-full" style="height:120px"></div></div>
+      </div>
+      <div class="mt-3 flex items-center justify-between text-[10.5px] t-muted px-1"><span>Pinch / scroll to zoom · drag to pan</span><span class="num flex items-center gap-1.5"><span class="pulse"></span>live · 2s</span></div>
+    </section>
+
+    <!-- ===== Decision rail ===== -->
+    <aside class="space-y-5 min-w-0 xl:sticky xl:top-24">
+      <section class="card spot p-5 space-y-4">
+        <div class="flex items-center justify-between relative" style="z-index:1"><span class="eyebrow">Terminal verdict</span><span class="chip num" x-text="interval + ' view'"></span></div>
+        <div class="verdict relative" style="z-index:1">
+          <div :class="verdict === 'BUY' ? 'buy' : ''">BUY</div>
+          <div :class="verdict === 'SELL' ? 'sell' : ''">SELL</div>
+          <div :class="verdict === 'HOLD' ? 'hold' : ''">HOLD</div>
+        </div>
+        <div class="flex items-center gap-4 relative" style="z-index:1">
+          <div class="ring-wrap gold" style="width:58px;height:58px">
+            <svg class="rg" width="58" height="58" viewBox="0 0 40 40"><circle class="ring-bg" cx="20" cy="20" r="16" stroke-width="3"></circle><circle class="ring-fg" cx="20" cy="20" r="16" stroke="currentColor" stroke-width="3" :stroke-dasharray="(ZM.candleProgress(interval, $store.now.t) * 1.0053) + ' 101'" style="transition:none"></circle></svg>
+            <span class="ring-n text-[10.5px]" x-text="ZM.candleCountdown(interval, $store.now.t)"></span>
+          </div>
+          <div class="min-w-0 text-[12px]">
+            <div class="font-semibold t-head num" x-text="interval + ' candle closes in ' + ZM.candleCountdown(interval, $store.now.t)"></div>
+            <template x-if="signal"><div class="mt-1 num font-semibold" :class="sigTimer.expired ? 'down' : (sigTimer.forming ? 'gold' : 'up')" x-text="sigTimer.text"></div></template>
+            <template x-if="!signal"><div class="mt-1 t-muted">No active signal right now.</div></template>
+          </div>
+        </div>
+      </section>
+
+      <!-- Open trade boxes -->
+      <template x-for="t in openTrades" :key="t.id">
+        <section :class="t.total_pnl >= 0 ? 'glow-up' : 'glow-down'" class="p-5 space-y-4">
+          <div class="flex items-start justify-between gap-3 relative" style="z-index:1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="badge-acc" :class="t.account_id" x-text="t.account_id"></span>
+              <span class="chip chip-lg" :class="t.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="t.side + ' · ' + t.leverage + 'x'"></span>
+              <span x-show="t.profit_locked" class="chip chip-gold">PROFIT LOCKED</span>
+            </div>
+            <div class="text-right num">
+              <div class="disp text-[22px] font-semibold whitespace-nowrap" :class="ZM.cls(t.total_pnl)"><span x-tick:pnl4="t.total_pnl"></span><span class="text-[11px] t-muted"> USDT</span></div>
+              <div class="text-[11px] font-semibold" :class="ZM.cls(t.total_pnl)" x-text="ZM.fmtPkr(t.realized_pnl_pkr)"></div>
+            </div>
+          </div>
+          <div class="relative" style="z-index:1">
+            <div class="flex justify-between num text-[10.5px] mb-2"><span class="down" x-text="'SL ' + ZM.fmtPrice(t.stop_loss)"></span><span class="up" x-text="'TP1 ' + ZM.fmtPrice(t.tp1)"></span></div>
+            <div class="railbar" :style="'--dot:' + (t.total_pnl >= 0 ? 'var(--c-profit)' : 'var(--c-loss)')"><span class="entry" :style="'left:' + ZM.railPos(t).e + '%'"></span><span class="dot" :style="'left:' + ZM.railPos(t).p + '%'"></span></div>
+          </div>
+          <div class="grid grid-cols-2 gap-2 relative" style="z-index:1">
+            <div class="tile"><span class="lbl">Entry</span><div class="v num" x-text="ZM.fmtPrice(t.entry_price)"></div></div>
+            <div class="tile"><span class="lbl">Live price</span><div class="v num" x-text="ZM.fmtPrice(coin.last_price || t.live_price)"></div></div>
+            <div class="tile"><span class="lbl">Margin</span><div class="v num" x-text="'$' + ZM.fmtNum(t.margin, 2)"></div></div>
+            <div class="tile"><span class="lbl">Liquidation</span><div class="v num" x-text="ZM.fmtPrice(t.liquidation_price)"></div></div>
+            <div class="tile"><span class="lbl">Stop loss</span><div class="v num down" x-text="ZM.fmtPrice(t.stop_loss)"></div></div>
+            <div class="tile"><span class="lbl">Target (TP1/2)</span><div class="v num up" x-text="ZM.fmtPrice(t.tp1) + ' / ' + ZM.fmtPrice(t.tp2)"></div></div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 num text-[11px] t-muted relative" style="z-index:1">
+            <span x-text="'Opened ' + ZM.elapsedAgo(t.opened_at, $store.now.t)"></span>
+            <span title="AI prediction based on max hold; closes dynamically on market rules" x-text="'Expected close in ' + ZM.countdown(t.expected_close_at, $store.now.t) + ' (estimate)'"></span>
+          </div>
+        </section>
       </template>
-    </div>
-  </div>
 
-  <!-- 4. Open Trade Box on This Coin (Two Timers + Full Margin/Lev/SL/TP/Liq/Live PnL) -->
-  <div x-show="openTrades.length > 0" class="space-y-3">
-    <template x-for="t in openTrades" :key="t.id">
-      <div :class="t.total_pnl >= 0 ? 'zm-glass-green' : 'zm-glass-red'" class="p-5 space-y-3">
+      <!-- Signal details -->
+      <section class="card p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <span class="text-xs font-bold px-2 py-0.5 rounded bg-black/25" x-text="'Account ' + t.account_id"></span>
-            <span class="text-sm font-bold mono" :class="t.side==='LONG' ? 'text-emerald-300' : 'text-rose-300'" x-text="t.side + ' · ' + t.leverage + 'x'"></span>
-            <span x-show="t.profit_locked" class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/25 text-emerald-300">PROFIT LOCKED</span>
+          <h3 class="h-title text-[15px] font-semibold">Signal details</h3>
+          <template x-if="signal"><span class="chip chip-lg" :class="!signal.confirmed ? 'chip-gold' : (sigTimer.expired ? 'chip-down' : 'chip-up')" x-text="!signal.confirmed ? 'Not confirmed' : (sigTimer.expired ? 'Expired' : 'Confirmed · ' + signal.tier)"></span></template>
+        </div>
+        <div x-show="!signal" class="py-6 text-center text-[12px] t-muted">No active or recent signal on this coin.</div>
+        <template x-if="signal">
+          <div class="space-y-3">
+            <div class="tile text-[12px]"><div class="font-semibold num" :class="sigTimer.expired ? 'down' : 'ice'" x-text="sigTimer.text"></div><div class="mt-1 t-muted" x-text="signal.confirm_hint"></div></div>
+            <div class="grid grid-cols-2 gap-2">
+              <div class="tile"><span class="lbl">Direction / score</span><div class="v num" :class="signal.side === 'LONG' ? 'up' : 'down'" x-text="signal.side + ' · ' + signal.score + '/100'"></div></div>
+              <div class="tile"><span class="lbl">Entry zone</span><div class="v num text-[12px]" x-text="ZM.fmtPrice(signal.entry_low) + ' – ' + ZM.fmtPrice(signal.entry_high)"></div></div>
+              <div class="tile"><span class="lbl">Stop loss</span><div class="v num down" x-text="ZM.fmtPrice(signal.stop_loss)"></div></div>
+              <div class="tile"><span class="lbl">TP1 / TP2</span><div class="v num up text-[12px]" x-text="ZM.fmtPrice(signal.tp1) + ' / ' + ZM.fmtPrice(signal.tp2)"></div></div>
+            </div>
           </div>
-          <div class="text-right mono">
-            <div class="text-xl font-bold" :class="t.total_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(t.total_pnl >= 0 ? '+' : '') + ZM.fmtNum(t.total_pnl, 4) + ' USDT'"></div>
-            <div class="text-xs" :class="t.total_pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'" x-text="ZM.fmtPkr(t.realized_pnl_pkr)"></div>
+        </template>
+
+        {% if user and user.role == 'OWNER' %}
+        <template x-if="ownerSignal">
+          <div class="pt-4 border-t hair space-y-3">
+            <div class="flex items-center justify-between gap-2"><span class="text-[12px] font-bold gold">Owner Entry Reason &amp; Time Machine Breakdown</span><span class="chip chip-ice" x-text="ownerSignal.regime"></span></div>
+            <div class="tile space-y-1 text-[12px]">
+              <div>Strategy: <strong class="gold" x-text="ownerSignal.strategy_name"></strong></div>
+              <div>Technique: <strong class="t-head" x-text="ownerSignal.technique_name"></strong></div>
+            </div>
+            <div><div class="lbl mb-1">Time Machine Pre-Check</div><pre class="code" x-text="JSON.stringify(ownerSignal.time_machine, null, 2)"></pre></div>
           </div>
-        </div>
-        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 text-xs mono">
-          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Entry</div><div x-text="ZM.fmtPrice(t.entry_price)"></div></div>
-          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Live Price</div><div class="font-bold" x-text="ZM.fmtPrice(coin.last_price || t.live_price)"></div></div>
-          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Margin</div><div x-text="'$' + ZM.fmtNum(t.margin, 2)"></div></div>
-          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Stop Loss</div><div class="text-rose-400" x-text="ZM.fmtPrice(t.stop_loss)"></div></div>
-          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Target (TP1/2)</div><div class="text-emerald-400" x-text="ZM.fmtPrice(t.tp1) + ' / ' + ZM.fmtPrice(t.tp2)"></div></div>
-          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Liquidation</div><div x-text="ZM.fmtPrice(t.liquidation_price)"></div></div>
-        </div>
-        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] mono pt-1" style="color: var(--text-muted);">
-          <span x-text="'⏱ Opened ' + ZM.elapsedAgo(t.opened_at, nowTick)"></span>
-          <span title="AI prediction based on max hold; closes dynamically on market rules" x-text="'⏳ Expected close in ' + ZM.countdown(t.expected_close_at, nowTick) + ' (estimate)'"></span>
-        </div>
-      </div>
-    </template>
+        </template>
+        {% endif %}
+      </section>
+    </aside>
   </div>
 
-  {# 5. Signal Details #}
-  <div class="zm-card p-5 space-y-3">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="font-semibold text-sm" style="color: var(--text-heading);">Signal Details</h2>
-      <template x-if="signal">
-        <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full"
-          :class="!signal.confirmed ? 'bg-amber-500/20 text-amber-300' : (sigTimer.expired ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300')"
-          x-text="!signal.confirmed ? 'Not confirmed' : (sigTimer.expired ? 'Expired' : 'Confirmed · ' + signal.tier)"></span>
+  <!-- ===== Past closed trades ===== -->
+  <section class="card p-4 md:p-5">
+    <div class="flex items-center justify-between mb-3 px-1"><h3 class="h-title text-[15px] font-semibold">Past closed trades on {{ symbol }}</h3><span class="chip num" x-text="closedTrades.length"></span></div>
+    <div x-show="closedTrades.length === 0" class="py-10 text-center text-[12px] t-muted">No closed trades recorded for {{ symbol }} yet.</div>
+    <div x-show="closedTrades.length > 0" x-cloak>
+      <div class="trow-head eyebrow"><div>Account · Side</div><div>Entry → Exit</div><div>PnL (USDT / PKR)</div><div>Close reason</div><div>Closed</div></div>
+      <template x-for="ct in closedTrades" :key="ct.id">
+        <div class="trow" style="cursor:default">
+          <div class="c-sym flex items-center gap-2"><span class="badge-acc" :class="ct.account_id" x-text="ct.account_id"></span><span class="chip" :class="ct.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="ct.side"></span></div>
+          <div class="c-px num" x-text="ZM.fmtPrice(ct.entry_price) + ' → ' + ZM.fmtPrice(ct.exit_price)"></div>
+          <div class="c-pnl num"><div class="font-bold text-[13px]" :class="ZM.cls(ct.total_pnl)" x-text="ZM.fmtSigned(ct.total_pnl, 4)"></div><div class="text-[10.5px]" :class="ZM.cls(ct.total_pnl)" x-text="ZM.fmtPkr(ct.realized_pnl_pkr)"></div></div>
+          <div class="c-why" x-text="ct.exit_reason || 'CLOSED'"></div>
+          <div class="c-time num" x-text="ZM.fmtTime(ct.closed_at)"></div>
+        </div>
       </template>
     </div>
-
-    <div x-show="!signal" class="text-xs py-5 text-center" style="color: var(--text-muted);">No active or recent signal on this coin.</div>
-    <template x-if="signal">
-      <div class="space-y-3 text-xs mono">
-        <div class="zm-card-soft p-3 flex flex-wrap items-center justify-between gap-2">
-          <span class="font-semibold" :class="sigTimer.expired ? 'text-rose-400' : 'text-sky-400'" x-text="sigTimer.text"></span>
-          <span class="text-[11px]" style="color: var(--text-muted);" x-text="signal.confirm_hint"></span>
-        </div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Direction / Score</div><div class="font-bold" :class="signal.side==='LONG' ? 'text-emerald-400' : 'text-rose-400'" x-text="signal.side + ' · ' + signal.score + '/100'"></div></div>
-          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Entry Zone</div><div x-text="ZM.fmtPrice(signal.entry_low) + ' – ' + ZM.fmtPrice(signal.entry_high)"></div></div>
-          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Stop Loss</div><div class="text-rose-400" x-text="ZM.fmtPrice(signal.stop_loss)"></div></div>
-          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">TP1 / TP2</div><div class="text-emerald-400" x-text="ZM.fmtPrice(signal.tp1) + ' / ' + ZM.fmtPrice(signal.tp2)"></div></div>
-        </div>
-      </div>
-    </template>
-
-    {% if user and user.role == 'OWNER' %}
-    <template x-if="ownerSignal">
-      <div class="mt-3 pt-3 border-t space-y-3 text-xs mono" style="border-color: var(--border);">
-        <div class="flex items-center justify-between">
-          <span class="font-bold text-sky-400">Owner Entry Reason &amp; Time Machine Breakdown</span>
-          <span class="px-2 py-0.5 rounded bg-sky-500/15 text-sky-400" x-text="ownerSignal.regime"></span>
-        </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div class="zm-card-soft p-3 space-y-1">
-            <div>Strategy: <strong class="text-sky-400" x-text="ownerSignal.strategy_name"></strong></div>
-            <div>Technique: <strong x-text="ownerSignal.technique_name"></strong></div>
-          </div>
-          <div class="zm-card-soft p-3">
-            <div class="font-semibold mb-1">Time Machine Pre-Check</div>
-            <pre class="text-[10px] overflow-x-auto" x-text="JSON.stringify(ownerSignal.time_machine, null, 2)"></pre>
-          </div>
-        </div>
-      </div>
-    </template>
-    {% endif %}
-  </div>
-
-  <!-- 6. Closed Trades History for This Coin -->
-  <div class="zm-card p-5 space-y-3">
-    <h2 class="font-semibold text-sm" style="color: var(--text-heading);">Past Closed Trades on {{ symbol }}</h2>
-    <div x-show="closedTrades.length === 0" class="text-xs py-6 text-center" style="color: var(--text-muted);">No closed trades recorded for {{ symbol }} yet.</div>
-    <div class="overflow-x-auto" x-show="closedTrades.length > 0">
-      <table class="w-full text-xs text-left mono">
-        <thead class="uppercase text-[10px] border-b" style="color: var(--text-muted); border-color: var(--border);">
-          <tr><th class="py-2 pr-3">Acc</th><th class="py-2 px-3">Side</th><th class="py-2 px-3 text-right">Entry → Exit</th><th class="py-2 px-3 text-right">PnL (USDT / PKR)</th><th class="py-2 pl-3">Close Reason</th></tr>
-        </thead>
-        <tbody class="divide-y" style="border-color: var(--border);">
-          <template x-for="ct in closedTrades" :key="ct.id">
-            <tr>
-              <td class="py-2 pr-3 font-bold" x-text="ct.account_id"></td>
-              <td class="py-2 px-3" :class="ct.side==='LONG' ? 'text-emerald-400' : 'text-rose-400'" x-text="ct.side"></td>
-              <td class="py-2 px-3 text-right" x-text="ZM.fmtPrice(ct.entry_price) + ' → ' + ZM.fmtPrice(ct.exit_price)"></td>
-              <td class="py-2 px-3 text-right font-bold" :class="ct.total_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(ct.total_pnl >= 0 ? '+' : '') + ZM.fmtNum(ct.total_pnl, 4) + ' (' + ZM.fmtPkr(ct.realized_pnl_pkr) + ')'"></td>
-              <td class="py-2 pl-3" x-text="ct.exit_reason || 'CLOSED'"></td>
-            </tr>
-          </template>
-        </tbody>
-      </table>
-    </div>
-  </div>
+  </section>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-  let _mainChart = null, _candleSeries = null, _ema20 = null, _ema50 = null;
-  let _rsiChart = null, _rsiSeries = null, _macdChart = null, _macdLine = null, _macdSig = null, _macdHist = null;
+  /* Chart handles live outside Alpine so they never become reactive proxies. */
+  const CH = { main: null, candle: null, vol: null, e20: null, e50: null, rsi: null, rsiS: null, macd: null, hist: null, macdL: null, macdS: null, data: [], lock: false, ro: null, rolled: 0 };
 
   function coinPage(symbol) {
     return {
       symbol, interval: "1h", coin: {}, score: null, signal: null, verdict: "HOLD",
-      openTrades: [], closedTrades: [], pinned: false, ownerSignal: null,
-      candles: [], indicatorsOn: false, fullscreen: false, nowTick: 0,
-      get sigTimer() { return ZM.signalTimerLabel(this.signal, this.nowTick); },
+      openTrades: [], closedTrades: [], pinned: false, ownerSignal: null, ownerSignalId: null,
+      indicatorsOn: false, ind: { ema: true, rsi: true, macd: true }, fullscreen: false, legend: null, loading: true,
+      get sigTimer() { return ZM.signalTimerLabel(this.signal, Alpine.store("now").t); },
+
       async load() {
-        setInterval(() => { this.nowTick++; }, 1000);
-        setInterval(() => this.pollQuote(), 2000);
-        await this.loadChart();
+        await this.loadChart(true);
+        ZM.poll(() => this.pollQuote(), 2000);
+        ZM.poll(() => this.loadChart(false), 30000);
+        window.addEventListener("zm-theme", () => this.themeCharts());
+        window.addEventListener("resize", () => this.resizeAll());
+        window.addEventListener("keydown", (e) => { if (e.key === "Escape" && this.fullscreen) this.toggleFullscreen(); });
+        document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && this.fullscreen) { this.fullscreen = false; this.$nextTick(() => this.resizeAll()); } });
       },
+
       async pollQuote() {
-        try {
-          const r = await fetch(`/api/coin/${encodeURIComponent(this.symbol)}/quote`);
-          if (r.ok) {
-            const q = await r.json();
-            if (q.last_price) this.coin.last_price = q.last_price;
-            if (q.change_24h_pct != null) this.coin.change_24h_pct = q.change_24h_pct;
-          }
-        } catch (_) {}
+        const q = await ZM.get("/api/coin/" + encodeURIComponent(this.symbol) + "/quote", { noRedirect: true });
+        if (!q) return;
+        if (q.last_price) { this.coin.last_price = q.last_price; this.liveCandle(Number(q.last_price)); }
+        if (q.change_24h_pct != null) this.coin.change_24h_pct = q.change_24h_pct;
       },
-      async loadChart() {
-        const r = await fetch(`/api/coin/${encodeURIComponent(this.symbol)}?interval=${this.interval}&limit=160`);
-        if (!r.ok) return;
-        const d = await r.json();
-        this.coin = d.coin || {};
+
+      /* Push the live price into the forming candle (and roll a fresh candle when the period ends). */
+      liveCandle(p) {
+        if (!CH.candle || !CH.data.length || !Number.isFinite(p)) return;
+        const last = CH.data[CH.data.length - 1];
+        const stepMs = ZM.tfSeconds(this.interval) * 1000;
+        if (Date.now() >= last.open_time + stepMs) {
+          const nc = { open_time: last.open_time + stepMs, open: p, high: p, low: p, close: p, volume: 0 };
+          CH.data.push(nc);
+          CH.candle.update({ time: Math.floor(nc.open_time / 1000), open: p, high: p, low: p, close: p });
+          if (CH.rolled !== nc.open_time) { CH.rolled = nc.open_time; setTimeout(() => this.loadChart(false), 4000); }
+          return;
+        }
+        last.high = Math.max(last.high, p); last.low = Math.min(last.low, p); last.close = p;
+        CH.candle.update({ time: Math.floor(last.open_time / 1000), open: last.open, high: last.high, low: last.low, close: p });
+      },
+
+      async setTf(tf) { if (this.interval === tf) return; this.interval = tf; this.loading = true; await this.loadChart(true); },
+
+      async loadChart(fit) {
+        const want = this.interval;
+        const d = await ZM.get(`/api/coin/${encodeURIComponent(this.symbol)}?interval=${want}&limit=160`);
+        if (!d || want !== this.interval) { this.loading = false; return; }
+        this.coin = Object.assign({}, this.coin, d.coin || {});
         this.score = d.latest_score;
         this.signal = d.latest_signal;
         this.verdict = d.verdict || "HOLD";
         this.openTrades = d.open_trades || [];
         this.closedTrades = d.closed_trades || [];
         this.pinned = !!d.pinned;
-        this.candles = d.candles || [];
-        this.$nextTick(() => this.renderChart());
+        CH.data = (d.candles || []).map((c) => Object.assign({}, c));
+        this.loading = false;
+        this.$nextTick(() => this.renderChart(!!fit));
         {% if user and user.role == 'OWNER' %}
-        if (this.signal && this.signal.id) {
-          const os = await fetch("/api/owner/signal/" + this.signal.id);
-          if (os.ok) this.ownerSignal = await os.json();
-        }
+        if (this.signal && this.signal.id && this.ownerSignalId !== this.signal.id) {
+          this.ownerSignalId = this.signal.id;
+          const os = await ZM.get("/api/owner/signal/" + this.signal.id);
+          if (os) this.ownerSignal = os;
+        } else if (!this.signal) { this.ownerSignal = null; this.ownerSignalId = null; }
         {% endif %}
       },
-      renderChart() {
+
+      /* ---------- chart engine ---------- */
+      themeOpts() {
+        const cs = getComputedStyle(document.documentElement);
+        const g = (n) => cs.getPropertyValue(n).trim();
+        return { text: g("--muted"), grid: g("--chart-grid"), border: g("--border-strong"), up: ZM.rgb("--c-profit"), down: ZM.rgb("--c-loss"), ice: ZM.rgb("--c-ice"), gold: ZM.rgb("--c-gold") };
+      },
+      baseOpts(th, el, h) {
+        return {
+          width: el.clientWidth || (el.parentElement && el.parentElement.clientWidth) || 600, height: h || el.clientHeight || 300,
+          layout: { background: { color: "rgba(0,0,0,0)" }, textColor: th.text, fontFamily: "JetBrains Mono, monospace", fontSize: 11 },
+          grid: { vertLines: { color: th.grid }, horzLines: { color: th.grid } },
+          crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+          handleScale: { pinch: true, mouseWheel: true, axisPressedMouseMove: true },
+          handleScroll: { pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false, mouseWheel: true },
+          rightPriceScale: { borderColor: th.border },
+          timeScale: { borderColor: th.border, timeVisible: true, secondsVisible: false, rightOffset: 6 },
+        };
+      },
+      precision(p) { return p >= 1000 ? 2 : (p >= 1 ? 4 : (p >= 0.1 ? 5 : 6)); },
+      aligned(arr) {
+        const m = new Map(arr.map((x) => [x.time, x]));
+        return CH.data.map((c) => { const t = Math.floor(c.open_time / 1000); return m.get(t) || { time: t }; });
+      },
+      renderChart(fit) {
         const el = document.getElementById("tv-chart");
         if (!el || !window.LightweightCharts) return;
-        const isLight = document.documentElement.classList.contains("light");
-        const bg = isLight ? "#f8fafc" : "#0b1120";
-        const tc = isLight ? "#334155" : "#94a3b8";
-        if (!_mainChart) {
-          _mainChart = LightweightCharts.createChart(el, {
-            layout: { background: { color: bg }, textColor: tc },
-            grid: { vertLines: { color: "rgba(148,163,184,0.08)" }, horzLines: { color: "rgba(148,163,184,0.08)" } },
-            handleScale: { pinch: true, axisPressedMouseMove: true },
-            handleScroll: { pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
-            rightPriceScale: { borderColor: "rgba(148,163,184,0.16)" },
-            timeScale: { borderColor: "rgba(148,163,184,0.16)", timeVisible: true },
+        const th = this.themeOpts();
+        if (!CH.main) {
+          const o = this.baseOpts(th, el);
+          o.rightPriceScale.scaleMargins = { top: 0.08, bottom: 0.2 };
+          CH.main = LightweightCharts.createChart(el, o);
+          CH.candle = CH.main.addCandlestickSeries({ upColor: th.up, downColor: th.down, borderVisible: false, wickUpColor: th.up, wickDownColor: th.down });
+          CH.vol = CH.main.addHistogramSeries({ priceFormat: { type: "volume" }, priceScaleId: "vol", lastValueVisible: false, priceLineVisible: false });
+          CH.main.priceScale("vol").applyOptions({ scaleMargins: { top: 0.86, bottom: 0 } });
+          CH.e20 = CH.main.addLineSeries({ color: th.ice, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, visible: false });
+          CH.e50 = CH.main.addLineSeries({ color: th.gold, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, visible: false });
+          CH.main.subscribeCrosshairMove((p) => {
+            const d = p && p.seriesData ? p.seriesData.get(CH.candle) : null;
+            if (d) this.legend = { o: d.open, h: d.high, l: d.low, c: d.close };
+            else if (CH.data.length) { const l = CH.data[CH.data.length - 1]; this.legend = { o: l.open, h: l.high, l: l.low, c: l.close }; }
           });
-          _candleSeries = _mainChart.addCandlestickSeries({
-            upColor: "#10b981", downColor: "#f43f5e", borderVisible: false, wickUpColor: "#10b981", wickDownColor: "#f43f5e",
-          });
-          _ema20 = _mainChart.addLineSeries({ color: "#38bdf8", lineWidth: 1.5, visible: false });
-          _ema50 = _mainChart.addLineSeries({ color: "#f59e0b", lineWidth: 1.5, visible: false });
+          CH.ro = new ResizeObserver(() => this.resizeAll());
+          CH.ro.observe(el);
         }
-        const data = this.candles.map(c => ({ time: Math.floor(c.open_time / 1000), open: c.open, high: c.high, low: c.low, close: c.close }));
-        if (data.length) {
-          _candleSeries.setData(data);
-          _ema20.setData(ZM.calcEMA(this.candles, 20));
-          _ema50.setData(ZM.calcEMA(this.candles, 50));
+        const rows = CH.data;
+        if (rows.length) {
+          const last = rows[rows.length - 1];
+          const pr = this.precision(last.close);
+          CH.candle.applyOptions({ priceFormat: { type: "price", precision: pr, minMove: Math.pow(10, -pr) } });
+          CH.candle.setData(rows.map((c) => ({ time: Math.floor(c.open_time / 1000), open: c.open, high: c.high, low: c.low, close: c.close })));
+          CH.vol.setData(rows.map((c) => ({ time: Math.floor(c.open_time / 1000), value: c.volume, color: c.close >= c.open ? ZM.rgb("--c-profit", 0.28) : ZM.rgb("--c-loss", 0.28) })));
+          CH.e20.setData(ZM.calcEMA(rows, 20));
+          CH.e50.setData(ZM.calcEMA(rows, 50));
+          this.legend = { o: last.open, h: last.high, l: last.low, c: last.close };
         }
-        _ema20.applyOptions({ visible: this.indicatorsOn });
-        _ema50.applyOptions({ visible: this.indicatorsOn });
-        _mainChart.resize(el.clientWidth, el.clientHeight);
-        _mainChart.timeScale().fitContent();
-
-        if (this.indicatorsOn) {
-          this.$nextTick(() => {
-            const rel = document.getElementById("tv-rsi");
-            const mel = document.getElementById("tv-macd");
-            if (rel && !_rsiChart) {
-              _rsiChart = LightweightCharts.createChart(rel, {
-                layout: { background: { color: bg }, textColor: tc },
-                grid: { vertLines: { visible: false }, horzLines: { color: "rgba(148,163,184,0.08)" } },
-                timeScale: { timeVisible: true },
-              });
-              _rsiSeries = _rsiChart.addLineSeries({ color: "#a78bfa", lineWidth: 1.5 });
-            }
-            if (_rsiSeries) { _rsiSeries.setData(ZM.calcRSI(this.candles, 14)); _rsiChart.resize(rel.clientWidth, rel.clientHeight); _rsiChart.timeScale().fitContent(); }
-            if (mel && !_macdChart) {
-              _macdChart = LightweightCharts.createChart(mel, {
-                layout: { background: { color: bg }, textColor: tc },
-                grid: { vertLines: { visible: false }, horzLines: { color: "rgba(148,163,184,0.08)" } },
-                timeScale: { timeVisible: true },
-              });
-              _macdHist = _macdChart.addHistogramSeries({});
-              _macdLine = _macdChart.addLineSeries({ color: "#38bdf8", lineWidth: 1.4 });
-              _macdSig = _macdChart.addLineSeries({ color: "#f59e0b", lineWidth: 1.4 });
-            }
-            if (_macdHist) {
-              const m = ZM.calcMACD(this.candles);
-              _macdHist.setData(m.hist); _macdLine.setData(m.macd); _macdSig.setData(m.sig);
-              _macdChart.resize(mel.clientWidth, mel.clientHeight); _macdChart.timeScale().fitContent();
-            }
+        const emaOn = this.indicatorsOn && this.ind.ema;
+        CH.e20.applyOptions({ visible: emaOn }); CH.e50.applyOptions({ visible: emaOn });
+        this.renderSubs();
+        this.resizeAll();
+        if (fit) CH.main.timeScale().fitContent();
+      },
+      renderSubs() {
+        if (!this.indicatorsOn || !window.LightweightCharts) { this.syncCharts(); return; }
+        const th = this.themeOpts();
+        const mk = (el, h) => {
+          const o = this.baseOpts(th, el, h);
+          o.grid.vertLines = { visible: false };
+          o.timeScale.visible = false;
+          return LightweightCharts.createChart(el, o);
+        };
+        const rel = document.getElementById("tv-rsi"), mel = document.getElementById("tv-macd");
+        if (this.ind.rsi && rel && !CH.rsi) {
+          CH.rsi = mk(rel, 110);
+          CH.rsiS = CH.rsi.addLineSeries({ color: "#a78bfa", lineWidth: 2, priceLineVisible: false });
+          [[70, th.down], [30, th.up]].forEach(([price, color]) => CH.rsiS.createPriceLine({ price, color, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "" }));
+          CH.rsi.priceScale("right").applyOptions({ scaleMargins: { top: 0.1, bottom: 0.1 } });
+        }
+        if (CH.rsiS) CH.rsiS.setData(this.aligned(ZM.calcRSI(CH.data, 14)));
+        if (this.ind.macd && mel && !CH.macd) {
+          CH.macd = mk(mel, 120);
+          CH.hist = CH.macd.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false });
+          CH.macdL = CH.macd.addLineSeries({ color: th.ice, lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
+          CH.macdS = CH.macd.addLineSeries({ color: th.gold, lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
+        }
+        if (CH.hist) {
+          const m = ZM.calcMACD(CH.data);
+          CH.hist.setData(this.aligned(m.hist)); CH.macdL.setData(this.aligned(m.macd)); CH.macdS.setData(this.aligned(m.sig));
+        }
+        this.syncCharts();
+        if (CH.main) { const r = CH.main.timeScale().getVisibleLogicalRange(); if (r) [CH.rsi, CH.macd].forEach((c) => c && c.timeScale().setVisibleLogicalRange(r)); }
+      },
+      /* Keep price, RSI and MACD panes locked to the same visible window. */
+      syncCharts() {
+        const live = () => [CH.main, CH.rsi, CH.macd].filter(Boolean);
+        live().forEach((src) => {
+          if (src._zmSync) return;
+          src._zmSync = true;
+          src.timeScale().subscribeVisibleLogicalRangeChange((r) => {
+            if (CH.lock || !r) return;
+            CH.lock = true;
+            live().forEach((d) => { if (d !== src) d.timeScale().setVisibleLogicalRange(r); });
+            CH.lock = false;
           });
+        });
+      },
+      resizeAll() {
+        const pairs = [[CH.main, "tv-chart"], [CH.rsi, "tv-rsi"], [CH.macd, "tv-macd"]];
+        for (const [c, id] of pairs) {
+          const el = document.getElementById(id);
+          if (c && el && el.clientWidth > 0 && el.clientHeight > 0) c.resize(el.clientWidth, el.clientHeight);
         }
       },
-      toggleFullscreen() {
-        this.fullscreen = !this.fullscreen;
-        this.$nextTick(() => this.renderChart());
+      themeCharts() {
+        const th = this.themeOpts();
+        const o = { layout: { textColor: th.text }, grid: { vertLines: { color: th.grid }, horzLines: { color: th.grid } }, rightPriceScale: { borderColor: th.border }, timeScale: { borderColor: th.border } };
+        [CH.main, CH.rsi, CH.macd].forEach((c) => c && c.applyOptions(o));
+        if (CH.candle) CH.candle.applyOptions({ upColor: th.up, downColor: th.down, wickUpColor: th.up, wickDownColor: th.down });
+        if (CH.e20) { CH.e20.applyOptions({ color: th.ice }); CH.e50.applyOptions({ color: th.gold }); }
+        if (CH.macdL) { CH.macdL.applyOptions({ color: th.ice }); CH.macdS.applyOptions({ color: th.gold }); }
+        this.renderChart(false);
+      },
+      toggleIndicators() { this.indicatorsOn = !this.indicatorsOn; this.$nextTick(() => this.renderChart(false)); },
+      toggleInd(k) { this.ind[k] = !this.ind[k]; this.$nextTick(() => this.renderChart(false)); },
+      async toggleFullscreen() {
+        const shell = document.getElementById("chart-shell");
+        if (!this.fullscreen) {
+          this.fullscreen = true;
+          try { if (shell && shell.requestFullscreen) await shell.requestFullscreen(); } catch (_) {}
+        } else {
+          this.fullscreen = false;
+          try { if (document.fullscreenElement) await document.exitFullscreen(); } catch (_) {}
+        }
+        this.$nextTick(() => { this.resizeAll(); setTimeout(() => { this.resizeAll(); if (CH.main) CH.main.timeScale().fitContent(); }, 120); });
       },
       async togglePin() {
-        const r = await fetch(`/api/pins/${encodeURIComponent(this.symbol)}`, { method: this.pinned ? "DELETE" : "POST" });
-        if (r.ok) this.pinned = (await r.json()).pinned;
+        const r = await ZM.send("/api/pins/" + encodeURIComponent(this.symbol), this.pinned ? "DELETE" : "POST");
+        if (r.ok) { this.pinned = !!r.data.pinned; ZM.toast(this.pinned ? this.symbol + " added to Following" : this.symbol + " removed from Following"); }
       },
     };
   }

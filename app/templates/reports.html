@@ -1,66 +1,68 @@
 {% extends "base.html" %}
 {% block title %}Reports & History — Zero Money Trading Terminal{% endblock %}
-{% block page_title %}Reports & History{% endblock %}
+{% block mobile_title %}Reports{% endblock %}
+{% block page_title %}Daily Reports{% endblock %}
 
 {% block content %}
-<div x-data="reportsPage()" x-init="load()" class="space-y-5">
-  <div class="flex flex-wrap items-center justify-between gap-3 no-print">
-    <div class="inline-flex p-1 rounded-xl zm-card-soft gap-1 text-xs font-semibold">
-      <button @click="acc=''; load()" :class="acc==='' ? 'bg-sky-500 text-white' : 'text-slate-400'" class="px-3 py-1.5 rounded-lg">Both</button>
-      <button @click="acc='A'; load()" :class="acc==='A' ? 'bg-emerald-500 text-white' : 'text-slate-400'" class="px-3 py-1.5 rounded-lg">Account A</button>
-      <button @click="acc='B'; load()" :class="acc==='B' ? 'bg-amber-500 text-white' : 'text-slate-400'" class="px-3 py-1.5 rounded-lg">Account B</button>
+<div x-data="reportsPage()" x-init="load()" class="stagger space-y-5">
+  <section class="flex flex-wrap items-center justify-between gap-3 no-print">
+    <div class="seg">
+      <button type="button" class="seg-b" :class="acc === '' ? 'on on-gold' : ''" @click="acc=''; load()">Both</button>
+      <button type="button" class="seg-b" :class="acc === 'A' ? 'on on-profit' : ''" @click="acc='A'; load()">Account A</button>
+      <button type="button" class="seg-b" :class="acc === 'B' ? 'on on-gold' : ''" @click="acc='B'; load()">Account B</button>
     </div>
-    <button onclick="window.print()" class="zm-card-soft px-3.5 py-2 text-xs font-semibold hover:border-sky-400/40 transition">Save / Print PDF</button>
+    <button type="button" onclick="window.print()" class="btn"><i data-lucide="file-text" class="w-4 h-4"></i>Save / Print PDF</button>
+  </section>
+
+  <div x-show="loaded && reports.length === 0" x-cloak class="card p-12 text-center">
+    <div class="mx-auto mb-4 w-14 h-14 rounded-2xl grid place-items-center float" style="background:rgb(var(--c-gold)/.12);border:1px solid rgb(var(--c-gold)/.3)"><i data-lucide="bar-chart-3" class="w-6 h-6 gold"></i></div>
+    <div class="text-[13px] t-muted max-w-sm mx-auto">Daily Midnight (12:00 AM PKT) reports appear here automatically after each day closes.</div>
   </div>
+  <div x-show="!loaded" class="grid grid-cols-1 lg:grid-cols-2 gap-4"><template x-for="i in 2" :key="i"><div class="card skel" style="height:300px"></div></template></div>
 
-  <div x-show="reports.length === 0" class="zm-card p-10 text-center text-xs" style="color: var(--text-muted);">Daily Midnight (12:00 AM PKT) reports appear here automatically after each day closes.</div>
-
-  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+  <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
     <template x-for="rep in reports" :key="rep.report_date + '-' + rep.account_id">
-      <div class="zm-card p-5 space-y-4">
-        <div class="flex items-center justify-between">
+      <article :class="rep.summary.net_pnl_usdt >= 0 ? 'glow-up' : 'glow-down'" class="spot p-5 md:p-6 space-y-5">
+        <div class="flex items-start justify-between gap-3 relative" style="z-index:1">
           <div>
-            <span class="text-[10px] font-bold px-2 py-0.5 rounded-md" :class="rep.account_id==='A' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400'" x-text="'Account ' + rep.account_id"></span>
-            <h3 class="mt-1 font-semibold mono text-sm" style="color: var(--text-heading);" x-text="rep.report_date + ' · Midnight PKT'"></h3>
+            <div class="flex items-center gap-2"><span class="badge-acc" :class="rep.account_id" x-text="rep.account_id"></span><span class="eyebrow" x-text="'Account ' + rep.account_id"></span></div>
+            <h3 class="h-title mt-2 text-[17px] font-semibold num" x-text="rep.report_date + ' · Midnight PKT'"></h3>
           </div>
-          <div class="text-right mono">
-            <div class="text-lg font-bold" :class="rep.summary.net_pnl_usdt >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(rep.summary.net_pnl_usdt >= 0 ? '+' : '') + ZM.fmtNum(rep.summary.net_pnl_usdt, 2) + ' USDT'"></div>
-            <div class="text-xs" style="color: var(--text-muted);" x-text="ZM.fmtPkr(rep.summary.net_pnl_pkr)"></div>
+          <div class="text-right num">
+            <div class="disp text-[26px] font-semibold" :class="ZM.cls(rep.summary.net_pnl_usdt)" x-text="ZM.fmtSigned(rep.summary.net_pnl_usdt, 2)"></div>
+            <div class="text-[11px] t-muted"><span>USDT · </span><span x-text="ZM.fmtPkr(rep.summary.net_pnl_pkr)"></span></div>
           </div>
         </div>
 
-        <div class="grid grid-cols-3 gap-2 text-xs mono text-center">
-          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Trades</div><div class="font-bold" x-text="rep.summary.total_trades"></div></div>
-          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Wins / Losses</div><div><span class="text-emerald-400 font-bold" x-text="rep.summary.wins"></span> / <span class="text-rose-400 font-bold" x-text="rep.summary.losses"></span></div></div>
-          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Profit Factor</div><div class="font-bold" x-text="ZM.fmtNum(rep.summary.profit_factor, 2)"></div></div>
+        <div class="grid grid-cols-3 gap-2.5 relative" style="z-index:1">
+          <div class="tile text-center"><span class="lbl">Trades</span><div class="v num" x-text="rep.summary.total_trades"></div></div>
+          <div class="tile text-center"><span class="lbl">Wins / Losses</span><div class="v num"><span class="up" x-text="rep.summary.wins"></span> / <span class="down" x-text="rep.summary.losses"></span></div></div>
+          <div class="tile text-center"><span class="lbl">Profit factor</span><div class="v num" x-text="ZM.fmtNum(rep.summary.profit_factor, 2)"></div></div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-          <div class="zm-card-soft p-3 border-l-2 border-emerald-400">
-            <div class="text-[10px] uppercase text-emerald-400 font-semibold">Best Trade</div>
-            <div x-show="rep.summary.best_trade" class="mt-1">
-              <div class="font-bold mono" x-text="rep.summary.best_trade?.symbol + ' +' + ZM.fmtNum(rep.summary.best_trade?.realized_pnl, 2)"></div>
-              <div class="text-[11px] mt-0.5" style="color: var(--text-muted);" x-text="rep.summary.best_trade?.reason"></div>
-            </div>
-            <div x-show="!rep.summary.best_trade" class="mt-1" style="color: var(--text-muted);">—</div>
+        <div class="relative" style="z-index:1" x-show="rep.summary.total_trades > 0">
+          <div class="flex justify-between lbl mb-1.5"><span>Win / loss split</span><span class="num" x-text="Math.round(ZM.pct(rep.summary.wins, rep.summary.total_trades)) + '% wins'"></span></div>
+          <div class="meter"><i :style="'width:' + ZM.pct(rep.summary.wins, rep.summary.total_trades) + '%'"></i></div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 relative" style="z-index:1">
+          <div class="tile" style="border-left:3px solid rgb(var(--c-profit))">
+            <div class="eyebrow up">Best trade</div>
+            <div x-show="rep.summary.best_trade" class="mt-1.5"><div class="num font-bold t-head text-[13px]" x-text="(rep.summary.best_trade && rep.summary.best_trade.symbol) + ' ' + ZM.fmtSigned(rep.summary.best_trade && rep.summary.best_trade.realized_pnl, 2)"></div><div class="text-[11px] t-muted mt-0.5" x-text="rep.summary.best_trade && rep.summary.best_trade.reason"></div></div>
+            <div x-show="!rep.summary.best_trade" class="mt-1.5 t-muted">—</div>
           </div>
-          <div class="zm-card-soft p-3 border-l-2 border-rose-400">
-            <div class="text-[10px] uppercase text-rose-400 font-semibold">Worst Trade</div>
-            <div x-show="rep.summary.worst_trade" class="mt-1">
-              <div class="font-bold mono" x-text="rep.summary.worst_trade?.symbol + ' ' + ZM.fmtNum(rep.summary.worst_trade?.realized_pnl, 2)"></div>
-              <div class="text-[11px] mt-0.5" style="color: var(--text-muted);" x-text="rep.summary.worst_trade?.reason"></div>
-            </div>
-            <div x-show="!rep.summary.worst_trade" class="mt-1" style="color: var(--text-muted);">—</div>
+          <div class="tile" style="border-left:3px solid rgb(var(--c-loss))">
+            <div class="eyebrow down">Worst trade</div>
+            <div x-show="rep.summary.worst_trade" class="mt-1.5"><div class="num font-bold t-head text-[13px]" x-text="(rep.summary.worst_trade && rep.summary.worst_trade.symbol) + ' ' + ZM.fmtSigned(rep.summary.worst_trade && rep.summary.worst_trade.realized_pnl, 2)"></div><div class="text-[11px] t-muted mt-0.5" x-text="rep.summary.worst_trade && rep.summary.worst_trade.reason"></div></div>
+            <div x-show="!rep.summary.worst_trade" class="mt-1.5 t-muted">—</div>
           </div>
         </div>
         {% if user and user.role == 'OWNER' %}
-        <div x-show="rep.owner_details" class="text-[11px] pt-2 border-t" style="border-color: var(--border); color: var(--text-muted);">
-          <strong class="text-sky-400">Owner Lesson:</strong> <span x-text="rep.owner_details?.key_lesson"></span>
-        </div>
+        <div x-show="rep.owner_details" class="text-[12px] pt-3 border-t hair relative" style="z-index:1"><strong class="gold">Owner Lesson:</strong> <span class="t-muted" x-text="rep.owner_details && rep.owner_details.key_lesson"></span></div>
         {% endif %}
-      </div>
+      </article>
     </template>
-  </div>
+  </section>
 </div>
 {% endblock %}
 
@@ -68,12 +70,13 @@
 <script>
   function reportsPage() {
     return {
-      acc: "", reports: [],
+      acc: "", reports: [], loaded: false,
       async load() {
         const url = {% if user and user.role == 'OWNER' %}"/api/owner/reports"{% else %}"/api/reports"{% endif %};
         const q = this.acc ? ("?account_id=" + this.acc) : "";
-        const r = await fetch(url + q);
-        if (r.ok) { const d = await r.json(); this.reports = d.reports || []; }
+        const d = await ZM.get(url + q);
+        if (d) this.reports = d.reports || [];
+        this.loaded = true;
       },
     };
   }

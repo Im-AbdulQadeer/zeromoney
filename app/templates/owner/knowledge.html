@@ -1,58 +1,42 @@
 {% extends "base.html" %}
 {% block title %}Knowledge Vault — Owner Console{% endblock %}
-{% block page_title %}Knowledge Vault (A → B Bridge){% endblock %}
+{% block mobile_title %}Vault{% endblock %}
+{% block page_title %}Knowledge Vault · A → B Bridge{% endblock %}
 
 {% block content %}
-<div x-data="knowledgePage()" x-init="load()" class="space-y-5">
-  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-    <div class="zm-card p-5">
-      <div class="text-xs" style="color: var(--text-muted);">Tracked Patterns</div>
-      <div class="text-2xl font-bold mono mt-1" style="color: var(--text-heading);" x-text="data.total_patterns"></div>
-    </div>
-    <div class="zm-card p-5">
-      <div class="text-xs text-emerald-400">Approved for Account B</div>
-      <div class="text-2xl font-bold mono mt-1 text-emerald-400" x-text="data.approved_count"></div>
-    </div>
-    <div class="zm-card p-5">
-      <div class="text-xs text-rose-400">Blacklisted Toxic Coins</div>
-      <div class="text-2xl font-bold mono mt-1 text-rose-400" x-text="data.blacklisted_count"></div>
-    </div>
-  </div>
+<div x-data="knowledgePage()" x-init="load()" class="stagger space-y-5">
+  <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div class="card spot p-5"><div class="relative" style="z-index:1"><div class="eyebrow">Tracked patterns</div><div class="disp text-[38px] font-semibold t-head mt-1" x-tick:int.tween="data.total_patterns"></div></div></div>
+    <div class="glow-up spot p-5"><div class="relative" style="z-index:1"><div class="eyebrow up">Approved for Account B</div><div class="disp text-[38px] font-semibold up mt-1" x-tick:int.tween="data.approved_count"></div></div></div>
+    <div class="glow-down spot p-5"><div class="relative" style="z-index:1"><div class="eyebrow down">Blacklisted toxic coins</div><div class="disp text-[38px] font-semibold down mt-1" x-tick:int.tween="data.blacklisted_count"></div></div></div>
+  </section>
 
-  <div class="zm-card p-4 overflow-x-auto">
-    <h2 class="text-sm font-semibold mb-3" style="color: var(--text-heading);">Distilled Account A Learnings</h2>
-    <table class="w-full text-xs text-left">
-      <thead class="uppercase text-[10px] border-b" style="color: var(--text-muted); border-color: var(--border);">
-        <tr>
-          <th class="py-2 pr-3">Scope</th>
-          <th class="py-2 px-3">Strategy</th>
-          <th class="py-2 px-3">Regime</th>
-          <th class="py-2 px-3 text-right">Trades (W)</th>
-          <th class="py-2 px-3 text-right">Net PnL</th>
-          <th class="py-2 px-3 text-right">PF</th>
-          <th class="py-2 pl-3 text-right">Account B Gate</th>
-        </tr>
-      </thead>
-      <tbody class="divide-y" style="border-color: var(--border);">
-        <template x-for="p in data.patterns" :key="p.pattern_key">
-          <tr>
-            <td class="py-2.5 pr-3 font-semibold mono" style="color: var(--text-heading);" x-text="p.symbol || 'ALL COINS'"></td>
-            <td class="py-2.5 px-3 mono" x-text="p.strategy_name"></td>
-            <td class="py-2.5 px-3 mono" style="color: var(--text-muted);" x-text="p.regime"></td>
-            <td class="py-2.5 px-3 text-right mono" x-text="p.trades_count + ' (' + p.wins + ')'"></td>
-            <td class="py-2.5 px-3 text-right mono font-semibold" :class="p.total_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(p.total_pnl >= 0 ? '+' : '') + ZM.fmtNum(p.total_pnl, 2)"></td>
-            <td class="py-2.5 px-3 text-right mono" x-text="ZM.fmtNum(p.profit_factor, 2)"></td>
-            <td class="py-2.5 pl-3 text-right">
-              <span x-show="p.approved_for_b === 1" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">APPROVED</span>
-              <span x-show="p.approved_for_b !== 1 && p.symbol && p.trades_count >= 3 && (p.total_pnl < 0 || p.profit_factor < 0.85)" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-400">BLACKLISTED</span>
-              <span x-show="p.approved_for_b !== 1 && !(p.symbol && p.trades_count >= 3 && (p.total_pnl < 0 || p.profit_factor < 0.85))" class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-500/20 text-slate-400">LEARNING</span>
-            </td>
-          </tr>
-        </template>
-      </tbody>
-    </table>
-    <div x-show="data.patterns.length === 0" class="text-xs py-10 text-center" style="color: var(--text-muted);">Account A has not closed enough trades yet to populate the Knowledge Vault.</div>
-  </div>
+  <section class="card p-4 md:p-5">
+    <div class="flex items-center justify-between mb-3 px-1"><h2 class="h-title text-[16px] font-semibold">Distilled Account A learnings</h2><span class="chip num" x-text="data.patterns.length + ' patterns'"></span></div>
+    <div class="overflow-x-auto">
+      <table class="tbl">
+        <thead><tr><th>Scope</th><th>Strategy</th><th>Regime</th><th class="r">Trades (W)</th><th class="r">Net PnL</th><th class="r">PF</th><th class="r">Account B gate</th></tr></thead>
+        <tbody>
+          <template x-for="p in data.patterns" :key="p.pattern_key">
+            <tr>
+              <td class="num font-semibold t-head" x-text="p.symbol || 'ALL COINS'"></td>
+              <td class="num" x-text="p.strategy_name"></td>
+              <td class="num t-muted" x-text="p.regime"></td>
+              <td class="r num" x-text="p.trades_count + ' (' + p.wins + ')'"></td>
+              <td class="r num font-semibold" :class="ZM.cls(p.total_pnl)" x-text="ZM.fmtSigned(p.total_pnl, 2)"></td>
+              <td class="r num" x-text="ZM.fmtNum(p.profit_factor, 2)"></td>
+              <td class="r">
+                <span x-show="p.approved_for_b === 1" class="chip chip-up">APPROVED</span>
+                <span x-show="p.approved_for_b !== 1 && p.symbol && p.trades_count >= 3 && (p.total_pnl < 0 || p.profit_factor < 0.85)" class="chip chip-down">BLACKLISTED</span>
+                <span x-show="p.approved_for_b !== 1 && !(p.symbol && p.trades_count >= 3 && (p.total_pnl < 0 || p.profit_factor < 0.85))" class="chip">LEARNING</span>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+    <div x-show="data.patterns.length === 0" class="text-[12.5px] py-12 text-center t-muted">Account A has not closed enough trades yet to populate the Knowledge Vault.</div>
+  </section>
 </div>
 {% endblock %}
 
@@ -62,8 +46,8 @@
     return {
       data: { total_patterns: 0, approved_count: 0, blacklisted_count: 0, patterns: [] },
       async load() {
-        const r = await fetch("/api/owner/knowledge");
-        if (r.ok) this.data = await r.json();
+        const d = await ZM.get("/api/owner/knowledge");
+        if (d) this.data = Object.assign({ patterns: [] }, d);
       },
     };
   }

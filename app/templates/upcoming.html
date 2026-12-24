@@ -1,18 +1,23 @@
 {% extends "base.html" %}
 {% block title %}Upcoming — Zero Money Trading Terminal{% endblock %}
-{% block page_title %}Upcoming{% endblock %}
+{% block mobile_title %}Upcoming{% endblock %}
+{% block page_title %}Roadmap{% endblock %}
 
 {% block content %}
-<div class="space-y-5">
-  <div class="zm-card p-6">
-    <h2 class="text-xl font-bold" style="color: var(--text-heading);">What is coming next</h2>
-    <p class="mt-1 text-sm" style="color: var(--text-muted);">Planned upgrades focused on stability, honest tracking, and clearer learning.</p>
-  </div>
-  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-    <div class="zm-card p-5"><span class="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-500/15 text-sky-400">PLANNED</span><h3 class="mt-2 font-semibold" style="color: var(--text-heading);">Deep Visual Trade Replay</h3><p class="mt-1 text-xs" style="color: var(--text-muted);">Candle-by-candle playback showing entry, trailing stops, and partial profit locks right on the chart.</p></div>
-    <div class="zm-card p-5"><span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400">PLANNED</span><h3 class="mt-2 font-semibold" style="color: var(--text-heading);">Weekly & Monthly PDF Digests</h3><p class="mt-1 text-xs" style="color: var(--text-muted);">Clean multi-day summaries with equity curves, drawdown stats, and coin performance breakdowns.</p></div>
-    <div class="zm-card p-5"><span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/15 text-amber-400">PLANNED</span><h3 class="mt-2 font-semibold" style="color: var(--text-heading);">Enhanced Mobile PWA Alerts</h3><p class="mt-1 text-xs" style="color: var(--text-muted);">Per-coin alert mutes and quiet hours for phone push notifications.</p></div>
-    <div class="zm-card p-5"><span class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-500/20 text-slate-300">RESEARCH</span><h3 class="mt-2 font-semibold" style="color: var(--text-heading);">Optional Live Read-Only Portfolio Sync</h3><p class="mt-1 text-xs" style="color: var(--text-muted);">Track personal real balances side-by-side without ever giving withdrawal access.</p></div>
-  </div>
+<div class="stagger space-y-5">
+  <section class="card spot p-7 md:p-9 overflow-hidden">
+    <div class="relative" style="z-index:1">
+      <div class="eyebrow gold">Roadmap</div>
+      <h2 class="h-title text-[30px] md:text-[38px] font-semibold mt-2 leading-tight">What is <span class="grad-text">coming next</span></h2>
+      <p class="mt-3 text-[14px] t-muted max-w-xl">Planned upgrades focused on stability, honest tracking, and clearer learning.</p>
+    </div>
+  </section>
+
+  <section class="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <article class="card spot lift p-6"><div class="relative" style="z-index:1"><div class="w-11 h-11 rounded-2xl grid place-items-center mb-4" style="background:rgb(var(--c-ice)/.14);border:1px solid rgb(var(--c-ice)/.3)"><i data-lucide="candlestick-chart" class="w-5 h-5 ice"></i></div><span class="chip chip-ice">PLANNED</span><h3 class="h-title mt-3 text-[17px] font-semibold">Deep Visual Trade Replay</h3><p class="mt-1.5 text-[13px] t-muted leading-relaxed">Candle-by-candle playback showing entry, trailing stops, and partial profit locks right on the chart.</p></div></article>
+    <article class="card spot lift p-6"><div class="relative" style="z-index:1"><div class="w-11 h-11 rounded-2xl grid place-items-center mb-4" style="background:rgb(var(--c-profit)/.14);border:1px solid rgb(var(--c-profit)/.3)"><i data-lucide="file-text" class="w-5 h-5 up"></i></div><span class="chip chip-up">PLANNED</span><h3 class="h-title mt-3 text-[17px] font-semibold">Weekly &amp; Monthly PDF Digests</h3><p class="mt-1.5 text-[13px] t-muted leading-relaxed">Clean multi-day summaries with equity curves, drawdown stats, and coin performance breakdowns.</p></div></article>
+    <article class="card spot lift p-6"><div class="relative" style="z-index:1"><div class="w-11 h-11 rounded-2xl grid place-items-center mb-4" style="background:rgb(var(--c-gold)/.14);border:1px solid rgb(var(--c-gold)/.3)"><i data-lucide="bell" class="w-5 h-5 gold"></i></div><span class="chip chip-gold">PLANNED</span><h3 class="h-title mt-3 text-[17px] font-semibold">Enhanced Mobile PWA Alerts</h3><p class="mt-1.5 text-[13px] t-muted leading-relaxed">Per-coin alert mutes and quiet hours for phone push notifications.</p></div></article>
+    <article class="card spot lift p-6"><div class="relative" style="z-index:1"><div class="w-11 h-11 rounded-2xl grid place-items-center mb-4" style="background:var(--surface-3);border:1px solid var(--border-strong)"><i data-lucide="shield-check" class="w-5 h-5 t-head"></i></div><span class="chip">RESEARCH</span><h3 class="h-title mt-3 text-[17px] font-semibold">Optional Live Read-Only Portfolio Sync</h3><p class="mt-1.5 text-[13px] t-muted leading-relaxed">Track personal real balances side-by-side without ever giving withdrawal access.</p></div></article>
+  </section>
 </div>
 {% endblock %}
