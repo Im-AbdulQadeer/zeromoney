@@ -1,0 +1,486 @@
+"""Paper trade lifecycle manager: open, Profit Lock, ATR Trail, Time-Stop, exact PnL.
+
+Accounting invariant (exact penny reconciliation):
+- On open:   cash -= entry_fee, realized_pnl = -entry_fee, fees_paid = entry_fee
+- On close:  leg_net = leg_gross - exit_fee; cash += leg_net; realized_pnl += leg_net
+- Always:    accounts.cash == start_balance + SUM(trades.realized_pnl)
+"""
+
+from __future__ import annotations
+
+import math
+import sqlite3
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from app.core.database import today_in_timezone, utc_now_iso
+from app.engine.risk_engine import (
+    SLIPPAGE_PCT,
+    TAKER_FEE_PCT,
+    evaluate_order_risk,
+    get_risk_profile,
+)
+
+DEFAULT_PARTIAL_CLOSE_PCT = 0.5
+DEFAULT_TRAIL_ATR_MULT = 1.3
+DEFAULT_MAX_HOLD_HOURS = 36
+
+
+def _fill_entry(raw_price: float, side: str) -> float:
+    return raw_price * (1.0 + SLIPPAGE_PCT) if side == "LONG" else raw_price * (1.0 - SLIPPAGE_PCT)
+
+
+def _fill_exit(raw_price: float, side: str) -> float:
+    return raw_price * (1.0 - SLIPPAGE_PCT) if side == "LONG" else raw_price * (1.0 + SLIPPAGE_PCT)
+
+
+def _breakeven_stop(entry_fill: float, side: str) -> float:
+    buffer_pct = (2.0 * TAKER_FEE_PCT) + SLIPPAGE_PCT
+    return entry_fill * (1.0 + buffer_pct) if side == "LONG" else entry_fill * (1.0 - buffer_pct)
+
+
+def _leg_gross_pnl(side: str, entry_fill: float, exit_fill: float, qty: float) -> float:
+    return (exit_fill - entry_fill) * qty if side == "LONG" else (entry_fill - exit_fill) * qty
+
+
+def _parse_iso(ts_str: str | None) -> datetime | None:
+    if not ts_str:
+        return None
+    try:
+        dt = datetime.fromisoformat(ts_str)
+        return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def maybe_reset_daily_counters(
+    conn: sqlite3.Connection,
+    account_id: str,
+    *,
+    tz_name: str = "Asia/Karachi",
+    current_day: str | None = None,
+) -> bool:
+    """Reset daily_loss_used automatically when the trading day rolls over."""
+    acct = account_id.upper().strip()
+    day = current_day if current_day is not None else today_in_timezone(tz_name)
+    row = conn.execute(
+        "SELECT trading_day FROM accounts WHERE id = ? LIMIT 1;",
+        (acct,),
+    ).fetchone()
+    if row is None or str(row["trading_day"]) == day:
+        return False
+    conn.execute(
+        """
+        UPDATE accounts
+        SET daily_loss_used = 0.0, trading_day = ?, updated_at = ?
+        WHERE id = ?;
+        """,
+        (day, utc_now_iso(), acct),
+    )
+    return True
+
+
+def _load_coin_filters(conn: sqlite3.Connection, symbol: str) -> dict[str, float | None]:
+    row = conn.execute(
+        "SELECT tick_size, step_size, min_qty, min_notional FROM coins WHERE symbol = ? LIMIT 1;",
+        (symbol.upper().strip(),),
+    ).fetchone()
+    if row is None:
+        return {}
+    return {
+        "tick_size": row["tick_size"],
+        "step_size": row["step_size"],
+        "min_qty": row["min_qty"],
+        "min_notional": row["min_notional"],
+    }
+
+
+def open_paper_trade(
+    conn: sqlite3.Connection,
+    account_id: str,
+    signal: dict[str, Any],
+    *,
+    market_price: float,
+    signal_id: int | None = None,
+    vault_approved: bool = False,
+    now_dt: datetime | None = None,
+    tz_name: str = "Asia/Karachi",
+) -> dict[str, Any]:
+    """Validate via Risk Engine and open an isolated paper trade inside an open transaction."""
+    now = datetime.now(timezone.utc) if now_dt is None else now_dt
+    now_iso = now.isoformat(timespec="seconds")
+    acct = account_id.upper().strip()
+    maybe_reset_daily_counters(conn, acct, tz_name=tz_name, current_day=now.date().isoformat() if tz_name == "UTC" else None)
+
+    symbol = str(signal.get("symbol", "")).upper().strip()
+    filters = _load_coin_filters(conn, symbol)
+    check = evaluate_order_risk(
+        conn,
+        acct,
+        signal,
+        entry_price=market_price,
+        coin_filters=filters,
+        vault_approved=vault_approved,
+        now_dt=now,
+    )
+    if not check["approved"]:
+        return {"opened": False, "reason": check["reason"]}
+
+    side = str(check["side"])
+    qty = float(check["qty"])
+    entry_fill = _fill_entry(float(market_price), side)
+    entry_fee = qty * entry_fill * TAKER_FEE_PCT
+
+    sl = float(signal["stop_loss"])
+    tp1 = float(signal["tp1"]) if signal.get("tp1") is not None else None
+    tp2 = float(signal["tp2"]) if signal.get("tp2") is not None else None
+
+    cur = conn.execute(
+        """
+        INSERT INTO trades (
+            account_id, signal_id, symbol, side, status,
+            qty, remaining_qty, entry_price, stop_loss, initial_stop_loss,
+            tp1, tp2, realized_pnl, fees_paid, profit_locked,
+            trailing_stop, strategy_name, technique_name, regime, opened_at
+        ) VALUES (?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?)
+        """,
+        (
+            acct,
+            signal_id,
+            symbol,
+            side,
+            qty,
+            qty,
+            round(entry_fill, 8),
+            sl,
+            sl,
+            tp1,
+            tp2,
+            round(-entry_fee, 8),
+            round(entry_fee, 8),
+            str(signal.get("strategy_name", "")),
+            str(signal.get("technique_name", "")),
+            str(signal.get("regime", "")),
+            now_iso,
+        ),
+    )
+    trade_id = int(cur.lastrowid or 0)
+
+    conn.execute(
+        "UPDATE accounts SET cash = cash - ?, updated_at = ? WHERE id = ?;",
+        (entry_fee, now_iso, acct),
+    )
+    if signal_id is not None:
+        conn.execute(
+            "UPDATE signals SET status = 'EXECUTED' WHERE id = ? AND account_id = ?;",
+            (signal_id, acct),
+        )
+
+    return {
+        "opened": True,
+        "trade_id": trade_id,
+        "account_id": acct,
+        "symbol": symbol,
+        "side": side,
+        "qty": qty,
+        "entry_price": round(entry_fill, 8),
+        "stop_loss": sl,
+        "tp1": tp1,
+        "tp2": tp2,
+        "entry_fee": round(entry_fee, 6),
+        "risk_usd": check["risk_usd"],
+        "fee_drag_pct": check["fee_drag_pct"],
+    }
+
+
+def _apply_close_stats(
+    conn: sqlite3.Connection,
+    account_id: str,
+    total_trade_pnl: float,
+    now: datetime,
+) -> bool:
+    """Update daily_loss_used, consecutive_losses, and cooldown pause on trade close."""
+    profile = get_risk_profile(account_id)
+    now_iso = now.isoformat(timespec="seconds")
+    row = conn.execute(
+        "SELECT daily_loss_used, consecutive_losses, paused_until FROM accounts WHERE id = ? LIMIT 1;",
+        (profile.account_id,),
+    ).fetchone()
+    if row is None:
+        return False
+
+    daily_used = float(row["daily_loss_used"])
+    consec = int(row["consecutive_losses"])
+    paused_until = row["paused_until"]
+    triggered_pause = False
+
+    if total_trade_pnl < 0.0:
+        daily_used += abs(total_trade_pnl)
+        consec += 1
+        if consec >= profile.cooldown_losses:
+            paused_until = (now + timedelta(hours=profile.cooldown_hours)).isoformat(timespec="seconds")
+            triggered_pause = True
+    elif total_trade_pnl > 0.0:
+        consec = 0
+
+    conn.execute(
+        """
+        UPDATE accounts
+        SET daily_loss_used = ?, consecutive_losses = ?, paused_until = ?, updated_at = ?
+        WHERE id = ?;
+        """,
+        (round(daily_used, 8), consec, paused_until, now_iso, profile.account_id),
+    )
+    return triggered_pause
+
+
+def _finalize_trade_close(
+    conn: sqlite3.Connection,
+    trade: sqlite3.Row,
+    *,
+    raw_exit_price: float,
+    exit_reason: str,
+    now: datetime,
+) -> dict[str, Any]:
+    now_iso = now.isoformat(timespec="seconds")
+    acct = str(trade["account_id"])
+    side = str(trade["side"])
+    entry_fill = float(trade["entry_price"])
+    rem_qty = float(trade["remaining_qty"])
+    exit_fill = _fill_exit(raw_exit_price, side)
+    exit_fee = rem_qty * exit_fill * TAKER_FEE_PCT
+    leg_net = _leg_gross_pnl(side, entry_fill, exit_fill, rem_qty) - exit_fee
+
+    total_pnl = float(trade["realized_pnl"]) + leg_net
+    total_fees = float(trade["fees_paid"]) + exit_fee
+
+    conn.execute(
+        """
+        UPDATE trades
+        SET status = 'CLOSED', remaining_qty = 0.0, exit_price = ?,
+            realized_pnl = ?, fees_paid = ?, exit_reason = ?, closed_at = ?
+        WHERE id = ? AND account_id = ?;
+        """,
+        (round(exit_fill, 8), round(total_pnl, 8), round(total_fees, 8), exit_reason, now_iso, trade["id"], acct),
+    )
+    conn.execute(
+        "UPDATE accounts SET cash = cash + ?, updated_at = ? WHERE id = ?;",
+        (leg_net, now_iso, acct),
+    )
+    paused = _apply_close_stats(conn, acct, total_pnl, now)
+
+    return {
+        "trade_id": int(trade["id"]),
+        "account_id": acct,
+        "symbol": str(trade["symbol"]),
+        "side": side,
+        "event": "CLOSED",
+        "exit_reason": exit_reason,
+        "exit_price": round(exit_fill, 8),
+        "realized_pnl": round(total_pnl, 6),
+        "fees_paid": round(total_fees, 6),
+        "cooldown_triggered": paused,
+    }
+
+
+def refresh_account_equity(
+    conn: sqlite3.Connection,
+    account_id: str,
+    live_prices: dict[str, float],
+    *,
+    record_snapshot: bool = False,
+    now_iso: str | None = None,
+) -> dict[str, float]:
+    """Recompute equity = cash + unrealized PnL across open trades for one account."""
+    acct = account_id.upper().strip()
+    ts = utc_now_iso() if now_iso is None else now_iso
+    acc_row = conn.execute(
+        "SELECT cash FROM accounts WHERE id = ? LIMIT 1;",
+        (acct,),
+    ).fetchone()
+    if acc_row is None:
+        raise ValueError(f"Account {acct!r} not found")
+
+    cash = float(acc_row["cash"])
+    open_rows = conn.execute(
+        """
+        SELECT symbol, side, entry_price, remaining_qty
+        FROM trades WHERE account_id = ? AND status IN ('OPEN', 'PARTIAL');
+        """,
+        (acct,),
+    ).fetchall()
+
+    unrealized = 0.0
+    for r in open_rows:
+        px = live_prices.get(str(r["symbol"]))
+        if px is None or not (math.isfinite(px) and px > 0.0):
+            continue
+        unrealized += _leg_gross_pnl(str(r["side"]), float(r["entry_price"]), float(px), float(r["remaining_qty"]))
+
+    equity = cash + unrealized
+    conn.execute(
+        "UPDATE accounts SET equity = ?, updated_at = ? WHERE id = ?;",
+        (round(equity, 8), ts, acct),
+    )
+    if record_snapshot:
+        conn.execute(
+            """
+            INSERT INTO equity_snapshots (account_id, equity, cash, unrealized_pnl, recorded_at)
+            VALUES (?, ?, ?, ?, ?);
+            """,
+            (acct, round(equity, 8), round(cash, 8), round(unrealized, 8), ts),
+        )
+    return {
+        "cash": round(cash, 6),
+        "unrealized_pnl": round(unrealized, 6),
+        "equity": round(equity, 6),
+    }
+
+
+def manage_open_trades(
+    conn: sqlite3.Connection,
+    account_id: str,
+    live_prices: dict[str, float],
+    *,
+    atr_map: dict[str, float] | None = None,
+    partial_close_pct: float = DEFAULT_PARTIAL_CLOSE_PCT,
+    trail_atr_mult: float = DEFAULT_TRAIL_ATR_MULT,
+    max_hold_hours: int = DEFAULT_MAX_HOLD_HOURS,
+    record_snapshot: bool = False,
+    now_dt: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Run hard SL, Profit Lock (50% + Break-Even), ATR Trailing Stop, and Time-Stop."""
+    acct = account_id.upper().strip()
+    now = datetime.now(timezone.utc) if now_dt is None else now_dt
+    now_iso = now.isoformat(timespec="seconds")
+    partial_pct = max(0.1, min(0.9, float(partial_close_pct)))
+    atrs = atr_map or {}
+
+    rows = conn.execute(
+        """
+        SELECT * FROM trades
+        WHERE account_id = ? AND status IN ('OPEN', 'PARTIAL')
+        ORDER BY id ASC;
+        """,
+        (acct,),
+    ).fetchall()
+
+    events: list[dict[str, Any]] = []
+
+    for trade in rows:
+        sym = str(trade["symbol"])
+        price = live_prices.get(sym)
+        if price is None or not (math.isfinite(price) and price > 0.0):
+            continue
+
+        side = str(trade["side"])
+        entry_fill = float(trade["entry_price"])
+        stop_loss = float(trade["stop_loss"])
+        tp1 = float(trade["tp1"]) if trade["tp1"] is not None else None
+        tp2 = float(trade["tp2"]) if trade["tp2"] is not None else None
+        profit_locked = int(trade["profit_locked"]) == 1
+        trailing_stop = float(trade["trailing_stop"]) if trade["trailing_stop"] is not None else None
+        rem_qty = float(trade["remaining_qty"])
+
+        # 1) HARD STOP-LOSS CHECK FIRST (never loosens, never skipped)
+        sl_hit = (price <= stop_loss) if side == "LONG" else (price >= stop_loss)
+        if sl_hit:
+            if trailing_stop is not None:
+                reason = "TRAILING_STOP"
+            elif profit_locked:
+                reason = "BREAKEVEN_LOCK"
+            else:
+                reason = "STOP_LOSS"
+            events.append(_finalize_trade_close(conn, trade, raw_exit_price=stop_loss, exit_reason=reason, now=now))
+            continue
+
+        # 2) TP1 PROFIT LOCK (partial close + move SL to fee-covered Break-Even)
+        if not profit_locked and tp1 is not None:
+            tp1_hit = (price >= tp1) if side == "LONG" else (price <= tp1)
+            if tp1_hit:
+                close_qty = rem_qty * partial_pct
+                new_rem = max(0.0, min(float(trade["qty"]), rem_qty - close_qty))
+                exit_fill = _fill_exit(tp1, side)
+                exit_fee = close_qty * exit_fill * TAKER_FEE_PCT
+                leg_net = _leg_gross_pnl(side, entry_fill, exit_fill, close_qty) - exit_fee
+
+                new_realized = float(trade["realized_pnl"]) + leg_net
+                new_fees = float(trade["fees_paid"]) + exit_fee
+                be_sl = _breakeven_stop(entry_fill, side)
+                new_sl = max(stop_loss, be_sl) if side == "LONG" else min(stop_loss, be_sl)
+
+                conn.execute(
+                    """
+                    UPDATE trades
+                    SET status = 'PARTIAL', remaining_qty = ?, stop_loss = ?,
+                        realized_pnl = ?, fees_paid = ?, profit_locked = 1
+                    WHERE id = ? AND account_id = ?;
+                    """,
+                    (round(new_rem, 8), round(new_sl, 8), round(new_realized, 8), round(new_fees, 8), trade["id"], acct),
+                )
+                conn.execute(
+                    "UPDATE accounts SET cash = cash + ?, updated_at = ? WHERE id = ?;",
+                    (leg_net, now_iso, acct),
+                )
+                profit_locked = True
+                stop_loss = new_sl
+                rem_qty = new_rem
+                # Reload updated row slice for any immediate TP2 check below
+                trade = conn.execute(
+                    "SELECT * FROM trades WHERE id = ? LIMIT 1;",
+                    (trade["id"],),
+                ).fetchone()
+                events.append(
+                    {
+                        "trade_id": int(trade["id"]),
+                        "account_id": acct,
+                        "symbol": sym,
+                        "side": side,
+                        "event": "PROFIT_LOCKED",
+                        "partial_exit_price": round(exit_fill, 8),
+                        "new_stop_loss": round(new_sl, 8),
+                        "realized_pnl": round(new_realized, 6),
+                    }
+                )
+
+        # 3) TP2 RUNNER CLOSE
+        if tp2 is not None and rem_qty > 0.0:
+            tp2_hit = (price >= tp2) if side == "LONG" else (price <= tp2)
+            if tp2_hit:
+                events.append(_finalize_trade_close(conn, trade, raw_exit_price=tp2, exit_reason="TP2", now=now))
+                continue
+
+        # 4) ATR TRAILING STOP (ratchets forward ONLY once profit is locked)
+        if profit_locked and sym in atrs:
+            atr_val = float(atrs[sym])
+            if math.isfinite(atr_val) and atr_val > 0.0:
+                candidate = (price - trail_atr_mult * atr_val) if side == "LONG" else (price + trail_atr_mult * atr_val)
+                improved = (candidate > stop_loss) if side == "LONG" else (candidate < stop_loss)
+                if improved:
+                    conn.execute(
+                        """
+                        UPDATE trades SET stop_loss = ?, trailing_stop = ?
+                        WHERE id = ? AND account_id = ?;
+                        """,
+                        (round(candidate, 8), round(candidate, 8), trade["id"], acct),
+                    )
+                    events.append(
+                        {
+                            "trade_id": int(trade["id"]),
+                            "account_id": acct,
+                            "symbol": sym,
+                            "side": side,
+                            "event": "TRAIL_UPDATED",
+                            "new_stop_loss": round(candidate, 8),
+                        }
+                    )
+                    continue
+
+        # 5) TIME-STOP (closes stale unlocked trades stuck sideways)
+        if not profit_locked:
+            opened_dt = _parse_iso(trade["opened_at"])
+            if opened_dt is not None and (now - opened_dt) >= timedelta(hours=max(1, int(max_hold_hours))):
+                events.append(_finalize_trade_close(conn, trade, raw_exit_price=price, exit_reason="TIME_STOP", now=now))
+
+    refresh_account_equity(conn, acct, live_prices, record_snapshot=record_snapshot, now_iso=now_iso)
+    return events

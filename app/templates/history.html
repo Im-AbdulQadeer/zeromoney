@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}History — Zero Money Trading Terminal{% endblock %}
+{% block mobile_title %}History{% endblock %}
+{% block page_title %}Trade History{% endblock %}
+
+{% block content %}
+<div x-data="historyPage()" x-init="load()" class="space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="inline-flex p-1 rounded-xl zm-card-soft gap-1 text-xs font-semibold">
+      <button @click="acc=''; load()" :class="acc==='' ? 'bg-sky-500 text-white' : 'text-slate-400'" class="px-3 py-1.5 rounded-lg">Both</button>
+      <button @click="acc='A'; load()" :class="acc==='A' ? 'bg-emerald-500 text-white' : 'text-slate-400'" class="px-3 py-1.5 rounded-lg">Account A</button>
+      <button @click="acc='B'; load()" :class="acc==='B' ? 'bg-amber-500 text-white' : 'text-slate-400'" class="px-3 py-1.5 rounded-lg">Account B</button>
+    </div>
+    <input x-model="search" @input.debounce.200ms="load()" type="text" placeholder="Search coin..." class="zm-input px-3 py-1.5 text-xs w-44">
+  </div>
+
+  <div class="zm-card p-4 overflow-x-auto">
+    <table class="w-full text-xs text-left mono">
+      <thead class="uppercase text-[10px] border-b" style="color: var(--text-muted); border-color: var(--border);">
+        <tr>
+          <th class="py-2.5 pr-3">Acc</th>
+          <th class="py-2.5 px-3">Coin</th>
+          <th class="py-2.5 px-3">Side</th>
+          <th class="py-2.5 px-3 text-right">Entry</th>
+          <th class="py-2.5 px-3 text-right">Exit</th>
+          <th class="py-2.5 px-3 text-right">PnL (USDT)</th>
+          <th class="py-2.5 px-3 text-right">PnL (PKR)</th>
+          <th class="py-2.5 px-3">Close Reason</th>
+          <th class="py-2.5 pl-3">Closed</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y" style="border-color: var(--border);">
+        <template x-for="t in trades" :key="t.id">
+          <tr @click="window.location.href='/coin/' + t.symbol" class="hover:bg-sky-500/5 cursor-pointer">
+            <td class="py-2.5 pr-3 font-bold" x-text="t.account_id"></td>
+            <td class="py-2.5 px-3 font-bold" style="color: var(--text-heading);" x-text="t.symbol"></td>
+            <td class="py-2.5 px-3 font-semibold" :class="t.side==='LONG' ? 'text-emerald-400' : 'text-rose-400'" x-text="t.side"></td>
+            <td class="py-2.5 px-3 text-right" x-text="ZM.fmtPrice(t.entry_price)"></td>
+            <td class="py-2.5 px-3 text-right" x-text="ZM.fmtPrice(t.exit_price)"></td>
+            <td class="py-2.5 px-3 text-right font-bold" :class="t.total_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(t.total_pnl >= 0 ? '+' : '') + ZM.fmtNum(t.total_pnl, 4)"></td>
+            <td class="py-2.5 px-3 text-right" :class="t.total_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="ZM.fmtPkr(t.realized_pnl_pkr)"></td>
+            <td class="py-2.5 px-3" x-text="t.exit_reason || 'CLOSED'"></td>
+            <td class="py-2.5 pl-3 whitespace-nowrap" style="color: var(--text-muted);" x-text="ZM.fmtTime(t.closed_at)"></td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+    <div x-show="trades.length === 0" class="text-xs py-10 text-center" style="color: var(--text-muted);">No closed trades in history yet.</div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function historyPage() {
+    return {
+      acc: "", search: "", trades: [],
+      async load() {
+        const p = new URLSearchParams({ status: "CLOSED", limit: "300" });
+        if (this.acc) p.set("account_id", this.acc);
+        if (this.search.trim()) p.set("search", this.search.trim());
+        const r = await fetch("/api/trades?" + p.toString());
+        if (r.ok) this.trades = (await r.json()).trades || [];
+      },
+    };
+  }
+</script>
+{% endblock %}

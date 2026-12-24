@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}Shadow Lab — Owner Console{% endblock %}
+{% block page_title %}Shadow R&amp;D Arena{% endblock %}
+
+{% block content %}
+<div x-data="shadowPage()" x-init="load()" class="space-y-5">
+  <div class="zm-card p-4 text-xs" style="color: var(--text-muted);">
+    Daily AI-invented strategies test live in isolation without touching Account A or B. Gate: <strong class="text-sky-400">25+ trades · Net ROI &gt; 0% · PF ≥ 1.30 · Max DD ≤ 10%</strong>.
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <template x-for="s in strategies" :key="s.id">
+      <div class="zm-card p-5 space-y-3">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="font-bold mono text-sm" style="color: var(--text-heading);" x-text="s.name"></div>
+            <div class="text-xs" style="color: var(--text-muted);" x-text="s.technique_name"></div>
+          </div>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full"
+            :class="s.status==='PROMOTED' ? 'bg-emerald-500/20 text-emerald-400' : (s.status==='TESTING' ? 'bg-sky-500/20 text-sky-400' : 'bg-rose-500/20 text-rose-400')"
+            x-text="s.status"></span>
+        </div>
+
+        <div class="grid grid-cols-4 gap-2 text-center text-xs mono">
+          <div class="zm-card-soft p-2"><div class="text-[10px]" style="color: var(--text-muted);">Trades</div><div class="font-bold" x-text="s.closed_trades + '/25'"></div></div>
+          <div class="zm-card-soft p-2"><div class="text-[10px]" style="color: var(--text-muted);">Win %</div><div class="font-bold" x-text="ZM.fmtNum(s.win_rate * 100, 1) + '%'"></div></div>
+          <div class="zm-card-soft p-2"><div class="text-[10px]" style="color: var(--text-muted);">ROI %</div><div class="font-bold" :class="s.net_roi_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(s.net_roi_pct >= 0 ? '+' : '') + ZM.fmtNum(s.net_roi_pct, 2) + '%'"></div></div>
+          <div class="zm-card-soft p-2"><div class="text-[10px]" style="color: var(--text-muted);">PF / DD</div><div class="font-bold" x-text="ZM.fmtNum(s.profit_factor, 2) + ' / ' + ZM.fmtNum(s.max_drawdown_pct, 1) + '%'"></div></div>
+        </div>
+
+        <div x-show="s.status === 'TESTING'">
+          <div class="w-full h-1.5 rounded-full overflow-hidden bg-slate-700/40">
+            <div class="h-full bg-sky-400 rounded-full" :style="'width:' + Math.min(100, (s.closed_trades / 25) * 100) + '%'"></div>
+          </div>
+          <div class="mt-3 flex gap-2">
+            <button @click="act(s.id, 'promote')" class="px-3 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30">Promote to A</button>
+            <button @click="act(s.id, 'archive')" class="px-3 py-1 rounded-lg text-[11px] font-semibold bg-rose-500/20 text-rose-400 hover:bg-rose-500/30">Archive</button>
+          </div>
+        </div>
+      </div>
+    </template>
+  </div>
+
+  <div class="zm-card p-4 overflow-x-auto">
+    <h2 class="text-sm font-semibold mb-3" style="color: var(--text-heading);">Recent Shadow Trades</h2>
+    <table class="w-full text-xs text-left mono">
+      <thead class="uppercase text-[10px] border-b" style="color: var(--text-muted); border-color: var(--border);">
+        <tr>
+          <th class="py-2 pr-3">Strat #</th>
+          <th class="py-2 px-3">Coin</th>
+          <th class="py-2 px-3">Side</th>
+          <th class="py-2 px-3 text-right">Entry</th>
+          <th class="py-2 px-3 text-right">PnL</th>
+          <th class="py-2 pl-3 text-right">Status</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y" style="border-color: var(--border);">
+        <template x-for="t in recentTrades" :key="t.id">
+          <tr>
+            <td class="py-2 pr-3" x-text="'#' + t.strategy_id"></td>
+            <td class="py-2 px-3 font-semibold" x-text="t.symbol"></td>
+            <td class="py-2 px-3" :class="t.side==='LONG' ? 'text-emerald-400' : 'text-rose-400'" x-text="t.side"></td>
+            <td class="py-2 px-3 text-right" x-text="ZM.fmtPrice(t.entry_price)"></td>
+            <td class="py-2 px-3 text-right font-semibold" :class="t.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(t.pnl >= 0 ? '+' : '') + ZM.fmtNum(t.pnl, 3)"></td>
+            <td class="py-2 pl-3 text-right" x-text="t.status"></td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+    <div x-show="recentTrades.length === 0" class="text-xs py-8 text-center" style="color: var(--text-muted);">No shadow trades opened yet.</div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function shadowPage() {
+    return {
+      strategies: [], recentTrades: [],
+      async load() {
+        const r = await fetch("/api/owner/shadow");
+        if (r.ok) { const d = await r.json(); this.strategies = d.strategies || []; this.recentTrades = d.recent_trades || []; }
+      },
+      async act(id, action) {
+        const r = await fetch(`/api/owner/shadow/${id}/${action}`, { method: "POST" });
+        if (r.ok) await this.load();
+      },
+    };
+  }
+</script>
+{% endblock %}

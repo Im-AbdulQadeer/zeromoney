@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Research Notes — Owner Console{% endblock %}
+{% block page_title %}Research &amp; Discoveries{% endblock %}
+
+{% block content %}
+<div x-data="researchPage()" x-init="load()" class="space-y-4">
+  <div x-show="notes.length === 0" class="zm-card p-10 text-center text-xs" style="color: var(--text-muted);">Research notes appear automatically as Shadow strategies pass/fail and Knowledge Vault patterns evolve.</div>
+  <div class="space-y-3">
+    <template x-for="n in notes" :key="n.id">
+      <div class="zm-card p-4 space-y-1.5 border-l-4" :class="n.source==='shadow_promotion' || (n.title||'').includes('APPROVED') ? 'border-emerald-400' : (n.source==='shadow_archived' ? 'border-rose-400' : 'border-sky-400')">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-sky-500/15 text-sky-400" x-text="(n.source || 'note').replace(/_/g, ' ')"></span>
+            <h3 class="font-semibold text-sm" style="color: var(--text-heading);" x-text="n.title"></h3>
+          </div>
+          <span class="text-[10px] mono" style="color: var(--text-muted);" x-text="ZM.fmtTime(n.created_at)"></span>
+        </div>
+        <p class="text-xs mono" style="color: var(--text-muted);" x-text="n.summary"></p>
+        <p class="text-xs" style="color: var(--text);" x-text="n.lesson"></p>
+      </div>
+    </template>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function researchPage() {
+    return {
+      notes: [],
+      async load() {
+        const r = await fetch("/api/owner/research");
+        if (r.ok) this.notes = (await r.json()).notes || [];
+      },
+    };
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,240 @@
+{% extends "base.html" %}
+{% block title %}Admin Console — Zero Money Terminal{% endblock %}
+{% block page_title %}Hidden Admin Console{% endblock %}
+
+{% block content %}
+<div x-data="adminApp('{{ slug }}')" x-init="loadAll()" class="space-y-6">
+  <div x-show="toast" x-text="toast" class="fixed top-20 right-5 z-50 px-4 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-semibold shadow-lg"></div>
+
+  <!-- System Health & Quick Actions -->
+  <div class="zm-card p-5 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 class="text-sm font-semibold text-sky-400">Server Health &amp; Quick Actions</h2>
+      <div class="flex flex-wrap gap-2 text-xs">
+        <button @click="triggerScan()" class="px-3 py-1.5 rounded-lg bg-sky-500/20 text-sky-300 font-semibold hover:bg-sky-500/30">Run Scan Now</button>
+        <button @click="testPush('A')" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 font-semibold">Test Alert A</button>
+        <button @click="testPush('B')" class="px-3 py-1.5 rounded-lg bg-amber-500/20 text-amber-300 font-semibold">Test Alert B</button>
+      </div>
+    </div>
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs mono">
+      <div class="zm-card-soft p-3"><div style="color: var(--text-muted);">RAM Used</div><div class="font-bold text-sm mt-0.5" x-text="sys.ram_used_mb != null ? (sys.ram_used_mb + ' / ' + sys.ram_total_mb + ' MB') : '—'"></div></div>
+      <div class="zm-card-soft p-3"><div style="color: var(--text-muted);">Disk Free</div><div class="font-bold text-sm mt-0.5" x-text="sys.disk_free_gb != null ? (sys.disk_free_gb + ' GB') : '—'"></div></div>
+      <div class="zm-card-soft p-3"><div style="color: var(--text-muted);">Live WS / Coins</div><div class="font-bold text-sm mt-0.5" :class="sys.ws_connected ? 'text-emerald-400' : 'text-amber-400'" x-text="(sys.ws_connected ? 'ONLINE' : 'OFFLINE') + ' · ' + (sys.coins_count || 0)"></div></div>
+      <div class="zm-card-soft p-3"><div style="color: var(--text-muted);">Scheduler</div><div class="font-bold text-sm mt-0.5" :class="sys.scheduler_running ? 'text-emerald-400' : 'text-amber-400'" x-text="sys.scheduler_running ? 'RUNNING' : 'IDLE'"></div></div>
+    </div>
+  </div>
+
+  <!-- Backups (14-Day Auto + Download + Restore) -->
+  <div class="zm-card p-5 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 class="text-sm font-semibold" style="color: var(--text-heading);">Backups (14-Day Auto Retention)</h2>
+        <p class="text-[11px]" style="color: var(--text-muted);">Download a copy to your laptop regularly. Restoring creates a safety copy first.</p>
+      </div>
+      <div class="flex flex-wrap gap-2 text-xs">
+        <button @click="createBackup()" class="px-3 py-1.5 rounded-lg bg-emerald-500 text-white font-semibold hover:bg-emerald-400">Create Backup Now</button>
+        <label class="px-3 py-1.5 rounded-lg bg-slate-600/40 font-semibold cursor-pointer hover:bg-slate-600/60">
+          Restore ZIP
+          <input type="file" accept=".zip" class="hidden" @change="restoreBackup($event)">
+        </label>
+      </div>
+    </div>
+    <div class="space-y-2 text-xs mono">
+      <div x-show="backups.length === 0" class="py-4 text-center" style="color: var(--text-muted);">No backups yet. Click "Create Backup Now".</div>
+      <template x-for="b in backups" :key="b.filename">
+        <div class="zm-card-soft px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="font-semibold" style="color: var(--text-heading);" x-text="b.filename"></span>
+            <span class="ml-2 text-[10px]" style="color: var(--text-muted);" x-text="Math.round(b.size_bytes/1024) + ' KB · ' + ZM.fmtTime(b.created_at)"></span>
+          </div>
+          <a :href="`/ctrl-${slug}/api/backups/${b.filename}/download`" class="px-2.5 py-1 rounded bg-sky-500/20 text-sky-400 font-semibold hover:bg-sky-500/30">Download</a>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <!-- Account Reset Controls -->
+  <div class="zm-card p-5 space-y-3 border-rose-500/25">
+    <h2 class="text-sm font-semibold text-rose-400">Account Reset Controls (Safety Backup Taken Automatically)</h2>
+    <div class="flex flex-wrap gap-2 text-xs font-semibold">
+      <button @click="resetAccounts('A')" class="px-3.5 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">Reset Account A (1,000)</button>
+      <button @click="resetAccounts('B')" class="px-3.5 py-2 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400">Reset Account B (10)</button>
+      <button @click="resetAccounts('BOTH')" class="px-3.5 py-2 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-400">Reset BOTH A &amp; B</button>
+    </div>
+  </div>
+
+  <!-- Viewer Accounts Manager (1-Device Lock Auto) -->
+  <div class="zm-card p-5 space-y-4">
+    <h2 class="text-sm font-semibold" style="color: var(--text-heading);">Viewer Accounts (1-Device Login Lock)</h2>
+    <form @submit.prevent="createViewer()" class="flex flex-wrap gap-2 text-xs">
+      <input x-model="newViewer.email" type="email" required placeholder="viewer@email.com" class="zm-input px-3 py-2 flex-1 min-w-[180px]">
+      <input x-model="newViewer.password" type="password" required minlength="6" placeholder="Password (min 6 chars)" class="zm-input px-3 py-2 flex-1 min-w-[160px]">
+      <button type="submit" class="px-4 py-2 rounded-lg bg-sky-500 text-white font-semibold">+ Add Viewer</button>
+    </form>
+    <div class="space-y-2 text-xs">
+      <template x-for="v in viewers" :key="v.id">
+        <div class="zm-card-soft px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="font-semibold mono" style="color: var(--text-heading);" x-text="v.email"></span>
+            <span class="ml-2 text-[10px] px-2 py-0.5 rounded-full" :class="v.is_active ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'" x-text="v.is_active ? 'ACTIVE' : 'DISABLED'"></span>
+          </div>
+          <div class="flex gap-2">
+            <button @click="toggleViewer(v)" class="px-2.5 py-1 rounded bg-slate-600/40 font-semibold" x-text="v.is_active ? 'Disable' : 'Enable'"></button>
+            <button @click="resetViewerPwd(v)" class="px-2.5 py-1 rounded bg-sky-500/20 text-sky-400 font-semibold">Reset Pass</button>
+            <button @click="deleteViewer(v)" class="px-2.5 py-1 rounded bg-rose-500/20 text-rose-400 font-semibold">Delete</button>
+          </div>
+        </div>
+      </template>
+      <div x-show="viewers.length === 0" class="py-4 text-center" style="color: var(--text-muted);">No viewer accounts yet.</div>
+    </div>
+  </div>
+
+  <!-- Devices & Login Sessions -->
+  <div class="zm-card p-5 overflow-x-auto space-y-3">
+    <h2 class="text-sm font-semibold" style="color: var(--text-heading);">Devices &amp; Login Sessions</h2>
+    <table class="w-full text-xs text-left mono">
+      <thead class="uppercase text-[10px] border-b" style="color: var(--text-muted); border-color: var(--border);">
+        <tr><th class="py-2 pr-3">User</th><th class="py-2 px-3">Device</th><th class="py-2 px-3">IP</th><th class="py-2 px-3">Last Seen</th><th class="py-2 pl-3 text-right">State</th></tr>
+      </thead>
+      <tbody class="divide-y" style="border-color: var(--border);">
+        <template x-for="s in sessions" :key="s.id">
+          <tr>
+            <td class="py-2 pr-3" x-text="s.email + ' (' + s.role + ')'"></td>
+            <td class="py-2 px-3" x-text="s.device_label"></td>
+            <td class="py-2 px-3" x-text="s.ip_address"></td>
+            <td class="py-2 px-3" x-text="ZM.fmtTime(s.last_seen)"></td>
+            <td class="py-2 pl-3 text-right">
+              <template x-if="s.is_active"><button @click="revokeSession(s.id)" class="text-[10px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-400 font-semibold">Revoke</button></template>
+              <template x-if="!s.is_active"><span class="text-[10px]" style="color: var(--text-muted);">Ended</span></template>
+            </td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Audit Log -->
+  <div class="zm-card p-5 overflow-x-auto space-y-3">
+    <h2 class="text-sm font-semibold" style="color: var(--text-heading);">Recent Audit Log</h2>
+    <table class="w-full text-[11px] text-left mono">
+      <thead class="uppercase text-[10px] border-b" style="color: var(--text-muted); border-color: var(--border);">
+        <tr><th class="py-2 pr-3">Time</th><th class="py-2 px-3">Action</th><th class="py-2 px-3">Target</th><th class="py-2 pl-3">IP</th></tr>
+      </thead>
+      <tbody class="divide-y" style="border-color: var(--border);">
+        <template x-for="l in auditLogs" :key="l.id">
+          <tr>
+            <td class="py-1.5 pr-3 whitespace-nowrap" style="color: var(--text-muted);" x-text="ZM.fmtTime(l.created_at)"></td>
+            <td class="py-1.5 px-3 font-semibold text-sky-400" x-text="l.action"></td>
+            <td class="py-1.5 px-3" x-text="l.target || '—'"></td>
+            <td class="py-1.5 pl-3" style="color: var(--text-muted);" x-text="l.ip_address || '—'"></td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function adminApp(slug) {
+    return {
+      slug, toast: "", sys: {}, backups: [], viewers: [], sessions: [], auditLogs: [],
+      newViewer: { email: "", password: "" },
+      notify(msg) { this.toast = msg; setTimeout(() => this.toast = "", 3200); },
+      async loadAll() {
+        const [sy, bk, vw, se, au] = await Promise.all([
+          fetch(`/ctrl-${slug}/api/system`),
+          fetch(`/ctrl-${slug}/api/backups`),
+          fetch(`/ctrl-${slug}/api/viewers`),
+          fetch(`/ctrl-${slug}/api/sessions`),
+          fetch(`/ctrl-${slug}/api/audit`),
+        ]);
+        if (sy.ok) this.sys = await sy.json();
+        if (bk.ok) this.backups = (await bk.json()).backups || [];
+        if (vw.ok) this.viewers = (await vw.json()).viewers || [];
+        if (se.ok) this.sessions = (await se.json()).sessions || [];
+        if (au.ok) this.auditLogs = (await au.json()).logs || [];
+      },
+      async createViewer() {
+        const r = await fetch(`/ctrl-${slug}/api/viewers`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(this.newViewer),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { this.notify(d.detail || "Error"); return; }
+        this.newViewer = { email: "", password: "" };
+        this.notify("Viewer account created!");
+        await this.loadAll();
+      },
+      async toggleViewer(v) {
+        await fetch(`/ctrl-${slug}/api/viewers/${v.id}`, {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ is_active: !v.is_active }),
+        });
+        this.notify("Viewer updated.");
+        await this.loadAll();
+      },
+      async resetViewerPwd(v) {
+        const pwd = prompt(`New password for ${v.email} (min 6 chars):`);
+        if (!pwd || pwd.length < 6) return;
+        await fetch(`/ctrl-${slug}/api/viewers/${v.id}`, {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: pwd }),
+        });
+        this.notify("Password reset & old session revoked.");
+        await this.loadAll();
+      },
+      async deleteViewer(v) {
+        if (!confirm(`Delete viewer ${v.email}?`)) return;
+        await fetch(`/ctrl-${slug}/api/viewers/${v.id}`, { method: "DELETE" });
+        this.notify("Viewer deleted.");
+        await this.loadAll();
+      },
+      async revokeSession(id) {
+        await fetch(`/ctrl-${slug}/api/sessions/${id}/revoke`, { method: "POST" });
+        this.notify("Session revoked.");
+        await this.loadAll();
+      },
+      async resetAccounts(target) {
+        const typed = prompt(`Type RESET ${target} to confirm (auto safety backup runs first):`);
+        if (typed !== `RESET ${target}`) return;
+        const r = await fetch(`/ctrl-${slug}/api/reset`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ target, confirm: typed }),
+        });
+        const d = await r.json().catch(() => ({}));
+        this.notify(r.ok ? `Reset ${target} done! Backup: ${d.safety_backup}` : (d.detail || "Reset failed"));
+        await this.loadAll();
+      },
+      async createBackup() {
+        const r = await fetch(`/ctrl-${slug}/api/backups`, { method: "POST" });
+        const d = await r.json().catch(() => ({}));
+        this.notify(r.ok ? `Saved ${d.filename}` : (d.detail || "Backup failed"));
+        await this.loadAll();
+      },
+      async restoreBackup(evt) {
+        const file = evt.target.files[0];
+        if (!file) return;
+        if (!confirm(`Restore ${file.name}? A pre-restore backup will be created first.`)) { evt.target.value = ""; return; }
+        const buf = await file.arrayBuffer();
+        const r = await fetch(`/ctrl-${slug}/api/backups/restore`, {
+          method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: buf,
+        });
+        const d = await r.json().catch(() => ({}));
+        this.notify(r.ok ? "Backup restored cleanly!" : (d.detail || "Restore failed"));
+        evt.target.value = "";
+        await this.loadAll();
+      },
+      async triggerScan() {
+        const r = await fetch(`/ctrl-${slug}/api/scan-now`, { method: "POST" });
+        this.notify(r.ok ? "Background scan triggered!" : "Could not trigger scan.");
+      },
+      async testPush(acct) {
+        const r = await fetch(`/ctrl-${slug}/api/test-notification?account_id=${acct}`, { method: "POST" });
+        this.notify(r.ok ? `Test alert queued for Account ${acct}!` : "Failed.");
+      },
+    };
+  }
+</script>
+{% endblock %}

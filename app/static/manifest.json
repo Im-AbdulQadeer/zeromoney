@@ -1,0 +1,17 @@
+{
+  "name": "Zero Money Trading Terminal",
+  "short_name": "ZeroMoney",
+  "description": "Autonomous Paper Trading Terminal — Live Binance Futures Prices",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#080c14",
+  "theme_color": "#080c14",
+  "icons": [
+    {
+      "src": "/static/img/logo-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

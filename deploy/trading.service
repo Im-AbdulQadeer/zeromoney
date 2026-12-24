@@ -1,0 +1,21 @@
+[Unit]
+Description=Zero Money Trading Terminal V2 (Paper Trading)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=azureuser
+WorkingDirectory=/home/azureuser/trading
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/azureuser/trading/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
+Restart=always
+RestartSec=5
+MemoryHigh=550M
+MemoryMax=700M
+TimeoutStopSec=20
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

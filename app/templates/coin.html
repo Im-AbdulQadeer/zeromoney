@@ -1,0 +1,308 @@
+{% extends "base.html" %}
+{% block title %}{{ symbol }} — Zero Money Trading Terminal{% endblock %}
+{% block mobile_title %}{{ symbol }}{% endblock %}
+{% block page_title %}{{ symbol }}{% endblock %}
+{% block head_extra %}
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+{% endblock %}
+
+{% block content %}
+<div x-data="coinPage('{{ symbol }}')" x-init="load()" class="space-y-5">
+  <!-- 1. Header: Coin Name, Live 2s Price, 24h %, Circular Score Ring, Follow Star -->
+  <div class="zm-card p-5 flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <div class="flex items-center gap-2.5">
+        <span class="text-2xl md:text-3xl font-bold mono" style="color: var(--text-heading);">{{ symbol }}</span>
+        <span x-show="coin.is_eligible" class="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-semibold">Safe · Eligible</span>
+        <span x-show="!coin.is_eligible && coin.symbol" class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-500/20 text-slate-400">Blocked</span>
+      </div>
+      <div class="mt-1.5 flex items-center gap-3 mono">
+        <span class="text-2xl font-bold" style="color: var(--text-heading);" x-text="ZM.fmtPrice(coin.last_price)"></span>
+        <span class="text-sm font-bold px-2 py-0.5 rounded-lg"
+          :class="(coin.change_24h_pct || 0) >= 0 ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'"
+          x-text="coin.change_24h_pct != null ? ((coin.change_24h_pct >= 0 ? '+' : '') + ZM.fmtNum(coin.change_24h_pct, 2) + '%') : '—'"></span>
+        <span class="text-xs hidden sm:inline" style="color: var(--text-muted);" x-text="'Vol ' + ZM.fmtVol(coin.volume_24h)"></span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <div class="relative w-14 h-14 flex items-center justify-center">
+        <svg class="w-14 h-14 -rotate-90" viewBox="0 0 40 40">
+          <circle cx="20" cy="20" r="16" stroke="rgba(148,163,184,0.2)" stroke-width="3.2" fill="none"></circle>
+          <circle cx="20" cy="20" r="16" :stroke="(score || 0) >= 78 ? '#10b981' : '#38bdf8'" stroke-width="3.2" fill="none" stroke-linecap="round" :stroke-dasharray="((score || 0) * 1.005) + ' 101'"></circle>
+        </svg>
+        <span class="absolute text-sm font-bold mono" x-text="score !== null ? score : '—'"></span>
+      </div>
+      <button @click="togglePin()" class="px-3.5 py-2 rounded-xl text-xs font-semibold border transition"
+        :class="pinned ? 'bg-amber-500/20 border-amber-400/50 text-amber-300' : 'border-white/15 text-slate-300 hover:border-sky-400/40'"
+        x-text="pinned ? '★ Following' : '☆ Follow'"></button>
+    </div>
+  </div>
+
+  <!-- 2. Big Candlestick Chart (6 TFs + Indicators On/Clean View + Pinch-Zoom + Fullscreen) -->
+  <div id="chart-shell" :class="fullscreen ? 'fixed inset-0 z-50 rounded-none p-4 flex flex-col' : 'zm-card p-3 md:p-4'" style="background: var(--surface-solid);">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div class="inline-flex gap-1 p-1 zm-card-soft rounded-xl text-xs font-semibold overflow-x-auto no-scrollbar">
+        <template x-for="tf in ['1m', '5m', '15m', '1h', '4h', '1d']" :key="tf">
+          <button @click="interval=tf; loadChart()" :class="interval===tf ? 'bg-sky-500 text-white shadow' : 'text-slate-400'" class="px-2.5 py-1 rounded-lg uppercase transition" x-text="tf"></button>
+        </template>
+      </div>
+      <div class="flex items-center gap-2 text-xs font-semibold">
+        <button @click="indicatorsOn = !indicatorsOn; renderChart()" :class="indicatorsOn ? 'bg-sky-500/20 border-sky-400/50 text-sky-300' : 'zm-card-soft text-slate-400'" class="px-3 py-1.5 rounded-xl border transition" x-text="indicatorsOn ? 'Indicators: ON (EMA·RSI·MACD)' : 'Clean View'"></button>
+        <button @click="toggleFullscreen()" class="zm-card-soft px-3 py-1.5 rounded-xl hover:text-sky-400 transition" x-text="fullscreen ? 'Exit Fullscreen' : '⛶ Fullscreen'"></button>
+      </div>
+    </div>
+
+    <div id="tv-chart" :class="fullscreen ? 'flex-1 min-h-[300px]' : 'w-full h-[360px] md:h-[460px]'" class="rounded-xl overflow-hidden touch-pan-y"></div>
+    <div x-show="indicatorsOn" class="mt-2 space-y-2">
+      <div class="text-[10px] mono px-1" style="color: var(--text-muted);">RSI (14)</div>
+      <div id="tv-rsi" class="w-full h-[110px] rounded-xl overflow-hidden"></div>
+      <div class="text-[10px] mono px-1" style="color: var(--text-muted);">MACD (12, 26, 9)</div>
+      <div id="tv-macd" class="w-full h-[120px] rounded-xl overflow-hidden"></div>
+    </div>
+  </div>
+
+  <!-- 3. BUY / SELL / HOLD + Candle Close Timer Chips -->
+  <div class="zm-card p-4 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
+      <span class="px-4 py-1.5 rounded-xl transition" :class="verdict==='BUY' ? 'bg-emerald-500 text-white shadow' : 'zm-card-soft text-slate-400'">BUY</span>
+      <span class="px-4 py-1.5 rounded-xl transition" :class="verdict==='SELL' ? 'bg-rose-500 text-white shadow' : 'zm-card-soft text-slate-400'">SELL</span>
+      <span class="px-4 py-1.5 rounded-xl transition" :class="verdict==='HOLD' ? 'bg-sky-500 text-white shadow' : 'zm-card-soft text-slate-400'">HOLD</span>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 text-[11px] mono">
+      <span class="zm-card-soft px-3 py-1.5" x-text="interval + ' candle closes in ' + ZM.candleCountdown(interval, nowTick)"></span>
+      <template x-if="signal">
+        <span class="px-3 py-1.5 rounded-xl font-semibold"
+          :class="sigTimer.expired ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30' : (sigTimer.forming ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30' : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30')"
+          x-text="sigTimer.text"></span>
+      </template>
+    </div>
+  </div>
+
+  <!-- 4. Open Trade Box on This Coin (Two Timers + Full Margin/Lev/SL/TP/Liq/Live PnL) -->
+  <div x-show="openTrades.length > 0" class="space-y-3">
+    <template x-for="t in openTrades" :key="t.id">
+      <div :class="t.total_pnl >= 0 ? 'zm-glass-green' : 'zm-glass-red'" class="p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold px-2 py-0.5 rounded bg-black/25" x-text="'Account ' + t.account_id"></span>
+            <span class="text-sm font-bold mono" :class="t.side==='LONG' ? 'text-emerald-300' : 'text-rose-300'" x-text="t.side + ' · ' + t.leverage + 'x'"></span>
+            <span x-show="t.profit_locked" class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/25 text-emerald-300">PROFIT LOCKED</span>
+          </div>
+          <div class="text-right mono">
+            <div class="text-xl font-bold" :class="t.total_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(t.total_pnl >= 0 ? '+' : '') + ZM.fmtNum(t.total_pnl, 4) + ' USDT'"></div>
+            <div class="text-xs" :class="t.total_pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'" x-text="ZM.fmtPkr(t.realized_pnl_pkr)"></div>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 text-xs mono">
+          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Entry</div><div x-text="ZM.fmtPrice(t.entry_price)"></div></div>
+          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Live Price</div><div class="font-bold" x-text="ZM.fmtPrice(coin.last_price || t.live_price)"></div></div>
+          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Margin</div><div x-text="'$' + ZM.fmtNum(t.margin, 2)"></div></div>
+          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Stop Loss</div><div class="text-rose-400" x-text="ZM.fmtPrice(t.stop_loss)"></div></div>
+          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Target (TP1/2)</div><div class="text-emerald-400" x-text="ZM.fmtPrice(t.tp1) + ' / ' + ZM.fmtPrice(t.tp2)"></div></div>
+          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Liquidation</div><div x-text="ZM.fmtPrice(t.liquidation_price)"></div></div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] mono pt-1" style="color: var(--text-muted);">
+          <span x-text="'⏱ Opened ' + ZM.elapsedAgo(t.opened_at, nowTick)"></span>
+          <span title="AI prediction based on max hold; closes dynamically on market rules" x-text="'⏳ Expected close in ' + ZM.countdown(t.expected_close_at, nowTick) + ' (estimate)'"></span>
+        </div>
+      </div>
+    </template>
+  </div>
+
+  {# 5. Signal Details #}
+  <div class="zm-card p-5 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="font-semibold text-sm" style="color: var(--text-heading);">Signal Details</h2>
+      <template x-if="signal">
+        <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full"
+          :class="!signal.confirmed ? 'bg-amber-500/20 text-amber-300' : (sigTimer.expired ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300')"
+          x-text="!signal.confirmed ? 'Not confirmed' : (sigTimer.expired ? 'Expired' : 'Confirmed · ' + signal.tier)"></span>
+      </template>
+    </div>
+
+    <div x-show="!signal" class="text-xs py-5 text-center" style="color: var(--text-muted);">No active or recent signal on this coin.</div>
+    <template x-if="signal">
+      <div class="space-y-3 text-xs mono">
+        <div class="zm-card-soft p-3 flex flex-wrap items-center justify-between gap-2">
+          <span class="font-semibold" :class="sigTimer.expired ? 'text-rose-400' : 'text-sky-400'" x-text="sigTimer.text"></span>
+          <span class="text-[11px]" style="color: var(--text-muted);" x-text="signal.confirm_hint"></span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Direction / Score</div><div class="font-bold" :class="signal.side==='LONG' ? 'text-emerald-400' : 'text-rose-400'" x-text="signal.side + ' · ' + signal.score + '/100'"></div></div>
+          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Entry Zone</div><div x-text="ZM.fmtPrice(signal.entry_low) + ' – ' + ZM.fmtPrice(signal.entry_high)"></div></div>
+          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">Stop Loss</div><div class="text-rose-400" x-text="ZM.fmtPrice(signal.stop_loss)"></div></div>
+          <div class="zm-card-soft p-2.5"><div class="text-[10px]" style="color: var(--text-muted);">TP1 / TP2</div><div class="text-emerald-400" x-text="ZM.fmtPrice(signal.tp1) + ' / ' + ZM.fmtPrice(signal.tp2)"></div></div>
+        </div>
+      </div>
+    </template>
+
+    {% if user and user.role == 'OWNER' %}
+    <template x-if="ownerSignal">
+      <div class="mt-3 pt-3 border-t space-y-3 text-xs mono" style="border-color: var(--border);">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-sky-400">Owner Entry Reason &amp; Time Machine Breakdown</span>
+          <span class="px-2 py-0.5 rounded bg-sky-500/15 text-sky-400" x-text="ownerSignal.regime"></span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div class="zm-card-soft p-3 space-y-1">
+            <div>Strategy: <strong class="text-sky-400" x-text="ownerSignal.strategy_name"></strong></div>
+            <div>Technique: <strong x-text="ownerSignal.technique_name"></strong></div>
+          </div>
+          <div class="zm-card-soft p-3">
+            <div class="font-semibold mb-1">Time Machine Pre-Check</div>
+            <pre class="text-[10px] overflow-x-auto" x-text="JSON.stringify(ownerSignal.time_machine, null, 2)"></pre>
+          </div>
+        </div>
+      </div>
+    </template>
+    {% endif %}
+  </div>
+
+  <!-- 6. Closed Trades History for This Coin -->
+  <div class="zm-card p-5 space-y-3">
+    <h2 class="font-semibold text-sm" style="color: var(--text-heading);">Past Closed Trades on {{ symbol }}</h2>
+    <div x-show="closedTrades.length === 0" class="text-xs py-6 text-center" style="color: var(--text-muted);">No closed trades recorded for {{ symbol }} yet.</div>
+    <div class="overflow-x-auto" x-show="closedTrades.length > 0">
+      <table class="w-full text-xs text-left mono">
+        <thead class="uppercase text-[10px] border-b" style="color: var(--text-muted); border-color: var(--border);">
+          <tr><th class="py-2 pr-3">Acc</th><th class="py-2 px-3">Side</th><th class="py-2 px-3 text-right">Entry → Exit</th><th class="py-2 px-3 text-right">PnL (USDT / PKR)</th><th class="py-2 pl-3">Close Reason</th></tr>
+        </thead>
+        <tbody class="divide-y" style="border-color: var(--border);">
+          <template x-for="ct in closedTrades" :key="ct.id">
+            <tr>
+              <td class="py-2 pr-3 font-bold" x-text="ct.account_id"></td>
+              <td class="py-2 px-3" :class="ct.side==='LONG' ? 'text-emerald-400' : 'text-rose-400'" x-text="ct.side"></td>
+              <td class="py-2 px-3 text-right" x-text="ZM.fmtPrice(ct.entry_price) + ' → ' + ZM.fmtPrice(ct.exit_price)"></td>
+              <td class="py-2 px-3 text-right font-bold" :class="ct.total_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(ct.total_pnl >= 0 ? '+' : '') + ZM.fmtNum(ct.total_pnl, 4) + ' (' + ZM.fmtPkr(ct.realized_pnl_pkr) + ')'"></td>
+              <td class="py-2 pl-3" x-text="ct.exit_reason || 'CLOSED'"></td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  let _mainChart = null, _candleSeries = null, _ema20 = null, _ema50 = null;
+  let _rsiChart = null, _rsiSeries = null, _macdChart = null, _macdLine = null, _macdSig = null, _macdHist = null;
+
+  function coinPage(symbol) {
+    return {
+      symbol, interval: "1h", coin: {}, score: null, signal: null, verdict: "HOLD",
+      openTrades: [], closedTrades: [], pinned: false, ownerSignal: null,
+      candles: [], indicatorsOn: false, fullscreen: false, nowTick: 0,
+      get sigTimer() { return ZM.signalTimerLabel(this.signal, this.nowTick); },
+      async load() {
+        setInterval(() => { this.nowTick++; }, 1000);
+        setInterval(() => this.pollQuote(), 2000);
+        await this.loadChart();
+      },
+      async pollQuote() {
+        try {
+          const r = await fetch(`/api/coin/${encodeURIComponent(this.symbol)}/quote`);
+          if (r.ok) {
+            const q = await r.json();
+            if (q.last_price) this.coin.last_price = q.last_price;
+            if (q.change_24h_pct != null) this.coin.change_24h_pct = q.change_24h_pct;
+          }
+        } catch (_) {}
+      },
+      async loadChart() {
+        const r = await fetch(`/api/coin/${encodeURIComponent(this.symbol)}?interval=${this.interval}&limit=160`);
+        if (!r.ok) return;
+        const d = await r.json();
+        this.coin = d.coin || {};
+        this.score = d.latest_score;
+        this.signal = d.latest_signal;
+        this.verdict = d.verdict || "HOLD";
+        this.openTrades = d.open_trades || [];
+        this.closedTrades = d.closed_trades || [];
+        this.pinned = !!d.pinned;
+        this.candles = d.candles || [];
+        this.$nextTick(() => this.renderChart());
+        {% if user and user.role == 'OWNER' %}
+        if (this.signal && this.signal.id) {
+          const os = await fetch("/api/owner/signal/" + this.signal.id);
+          if (os.ok) this.ownerSignal = await os.json();
+        }
+        {% endif %}
+      },
+      renderChart() {
+        const el = document.getElementById("tv-chart");
+        if (!el || !window.LightweightCharts) return;
+        const isLight = document.documentElement.classList.contains("light");
+        const bg = isLight ? "#f8fafc" : "#0b1120";
+        const tc = isLight ? "#334155" : "#94a3b8";
+        if (!_mainChart) {
+          _mainChart = LightweightCharts.createChart(el, {
+            layout: { background: { color: bg }, textColor: tc },
+            grid: { vertLines: { color: "rgba(148,163,184,0.08)" }, horzLines: { color: "rgba(148,163,184,0.08)" } },
+            handleScale: { pinch: true, axisPressedMouseMove: true },
+            handleScroll: { pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+            rightPriceScale: { borderColor: "rgba(148,163,184,0.16)" },
+            timeScale: { borderColor: "rgba(148,163,184,0.16)", timeVisible: true },
+          });
+          _candleSeries = _mainChart.addCandlestickSeries({
+            upColor: "#10b981", downColor: "#f43f5e", borderVisible: false, wickUpColor: "#10b981", wickDownColor: "#f43f5e",
+          });
+          _ema20 = _mainChart.addLineSeries({ color: "#38bdf8", lineWidth: 1.5, visible: false });
+          _ema50 = _mainChart.addLineSeries({ color: "#f59e0b", lineWidth: 1.5, visible: false });
+        }
+        const data = this.candles.map(c => ({ time: Math.floor(c.open_time / 1000), open: c.open, high: c.high, low: c.low, close: c.close }));
+        if (data.length) {
+          _candleSeries.setData(data);
+          _ema20.setData(ZM.calcEMA(this.candles, 20));
+          _ema50.setData(ZM.calcEMA(this.candles, 50));
+        }
+        _ema20.applyOptions({ visible: this.indicatorsOn });
+        _ema50.applyOptions({ visible: this.indicatorsOn });
+        _mainChart.resize(el.clientWidth, el.clientHeight);
+        _mainChart.timeScale().fitContent();
+
+        if (this.indicatorsOn) {
+          this.$nextTick(() => {
+            const rel = document.getElementById("tv-rsi");
+            const mel = document.getElementById("tv-macd");
+            if (rel && !_rsiChart) {
+              _rsiChart = LightweightCharts.createChart(rel, {
+                layout: { background: { color: bg }, textColor: tc },
+                grid: { vertLines: { visible: false }, horzLines: { color: "rgba(148,163,184,0.08)" } },
+                timeScale: { timeVisible: true },
+              });
+              _rsiSeries = _rsiChart.addLineSeries({ color: "#a78bfa", lineWidth: 1.5 });
+            }
+            if (_rsiSeries) { _rsiSeries.setData(ZM.calcRSI(this.candles, 14)); _rsiChart.resize(rel.clientWidth, rel.clientHeight); _rsiChart.timeScale().fitContent(); }
+            if (mel && !_macdChart) {
+              _macdChart = LightweightCharts.createChart(mel, {
+                layout: { background: { color: bg }, textColor: tc },
+                grid: { vertLines: { visible: false }, horzLines: { color: "rgba(148,163,184,0.08)" } },
+                timeScale: { timeVisible: true },
+              });
+              _macdHist = _macdChart.addHistogramSeries({});
+              _macdLine = _macdChart.addLineSeries({ color: "#38bdf8", lineWidth: 1.4 });
+              _macdSig = _macdChart.addLineSeries({ color: "#f59e0b", lineWidth: 1.4 });
+            }
+            if (_macdHist) {
+              const m = ZM.calcMACD(this.candles);
+              _macdHist.setData(m.hist); _macdLine.setData(m.macd); _macdSig.setData(m.sig);
+              _macdChart.resize(mel.clientWidth, mel.clientHeight); _macdChart.timeScale().fitContent();
+            }
+          });
+        }
+      },
+      toggleFullscreen() {
+        this.fullscreen = !this.fullscreen;
+        this.$nextTick(() => this.renderChart());
+      },
+      async togglePin() {
+        const r = await fetch(`/api/pins/${encodeURIComponent(this.symbol)}`, { method: this.pinned ? "DELETE" : "POST" });
+        if (r.ok) this.pinned = (await r.json()).pinned;
+      },
+    };
+  }
+</script>
+{% endblock %}

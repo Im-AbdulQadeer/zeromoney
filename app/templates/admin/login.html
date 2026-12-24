@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Owner Console Sign In</title>
+  <link rel="icon" type="image/png" href="/static/img/logo-icon.png">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script src="/static/js/app.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4" style="background: var(--bg);">
+  <div x-data="ownerLogin('{{ slug }}')" class="w-full max-w-sm zm-card p-7 space-y-5">
+    <div class="text-center space-y-1">
+      <img src="/static/img/logo-icon.png" alt="ZM" class="w-12 h-12 mx-auto rounded-full mb-2">
+      <h1 class="text-lg font-bold" style="color: var(--text-heading);">Owner Control Gate</h1>
+      <p class="text-xs" style="color: var(--text-muted);">Restricted administrator authentication</p>
+    </div>
+    <form @submit.prevent="submit" class="space-y-3.5">
+      <input x-model="email" type="email" required placeholder="Owner email" class="zm-input w-full px-3.5 py-2.5 text-sm">
+      <input x-model="password" type="password" required placeholder="Owner password" class="zm-input w-full px-3.5 py-2.5 text-sm">
+      <div x-show="error" x-text="error" class="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/25 rounded-lg px-3 py-2"></div>
+      <button :disabled="loading" type="submit" class="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-semibold text-sm">
+        <span x-text="loading ? 'Verifying...' : 'Enter Console'"></span>
+      </button>
+    </form>
+  </div>
+  <script>
+    function ownerLogin(slug) {
+      return {
+        email: "", password: "", error: "", loading: false,
+        async submit() {
+          this.error = ""; this.loading = true;
+          try {
+            const r = await fetch(`/ctrl-${slug}/api/login`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ email: this.email, password: this.password }),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) { this.error = d.detail || "Access denied."; return; }
+            window.location.href = `/ctrl-${slug}/`;
+          } catch (_) {
+            this.error = "Network error.";
+          } finally { this.loading = false; }
+        },
+      };
+    }
+  </script>
+</body>
+</html>

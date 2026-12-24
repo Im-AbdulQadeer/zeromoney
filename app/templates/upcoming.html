@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Upcoming — Zero Money Trading Terminal{% endblock %}
+{% block page_title %}Upcoming{% endblock %}
+
+{% block content %}
+<div class="space-y-5">
+  <div class="zm-card p-6">
+    <h2 class="text-xl font-bold" style="color: var(--text-heading);">What is coming next</h2>
+    <p class="mt-1 text-sm" style="color: var(--text-muted);">Planned upgrades focused on stability, honest tracking, and clearer learning.</p>
+  </div>
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <div class="zm-card p-5"><span class="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-500/15 text-sky-400">PLANNED</span><h3 class="mt-2 font-semibold" style="color: var(--text-heading);">Deep Visual Trade Replay</h3><p class="mt-1 text-xs" style="color: var(--text-muted);">Candle-by-candle playback showing entry, trailing stops, and partial profit locks right on the chart.</p></div>
+    <div class="zm-card p-5"><span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400">PLANNED</span><h3 class="mt-2 font-semibold" style="color: var(--text-heading);">Weekly & Monthly PDF Digests</h3><p class="mt-1 text-xs" style="color: var(--text-muted);">Clean multi-day summaries with equity curves, drawdown stats, and coin performance breakdowns.</p></div>
+    <div class="zm-card p-5"><span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/15 text-amber-400">PLANNED</span><h3 class="mt-2 font-semibold" style="color: var(--text-heading);">Enhanced Mobile PWA Alerts</h3><p class="mt-1 text-xs" style="color: var(--text-muted);">Per-coin alert mutes and quiet hours for phone push notifications.</p></div>
+    <div class="zm-card p-5"><span class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-500/20 text-slate-300">RESEARCH</span><h3 class="mt-2 font-semibold" style="color: var(--text-heading);">Optional Live Read-Only Portfolio Sync</h3><p class="mt-1 text-xs" style="color: var(--text-muted);">Track personal real balances side-by-side without ever giving withdrawal access.</p></div>
+  </div>
+</div>
+{% endblock %}

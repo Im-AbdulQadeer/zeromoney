@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Zero Money Trading Terminal V2 watchdog every 2 minutes
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=2min
+Unit=trading-watch.service
+
+[Install]
+WantedBy=timers.target

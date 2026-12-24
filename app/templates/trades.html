@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block title %}Trades — Zero Money Trading Terminal{% endblock %}
+{% block mobile_title %}Trades{% endblock %}
+{% block page_title %}Trades{% endblock %}
+
+{% block content %}
+<div x-data="tradesPage()" x-init="load()" class="space-y-6">
+  <!-- Search & Account Filter -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <input x-model="search" @input.debounce.200ms="load()" type="text" placeholder="Search coin..." class="zm-input px-3.5 py-2 text-xs w-full sm:w-64">
+    <div class="inline-flex p-1 rounded-xl zm-card-soft gap-1 text-xs font-semibold">
+      <button @click="acc=''; load()" :class="acc==='' ? 'bg-sky-500 text-white' : 'text-slate-400'" class="px-3 py-1 rounded-lg">All</button>
+      <button @click="acc='A'; load()" :class="acc==='A' ? 'bg-emerald-500 text-white' : 'text-slate-400'" class="px-3 py-1 rounded-lg">A · 1,000</button>
+      <button @click="acc='B'; load()" :class="acc==='B' ? 'bg-amber-500 text-white' : 'text-slate-400'" class="px-3 py-1 rounded-lg">B · 10</button>
+    </div>
+  </div>
+
+  <!-- Section 1: Open Trades (Apple-Glass Green/Red Cards) -->
+  <div class="space-y-3">
+    <h2 class="text-sm font-bold" style="color: var(--text-heading);">Open Trades (<span x-text="openTrades.length"></span>)</h2>
+    <div x-show="openTrades.length === 0" class="zm-card p-6 text-center text-xs" style="color: var(--text-muted);">No open trades right now.</div>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <template x-for="t in openTrades" :key="t.id">
+        <div @click="openRow(t)" :class="t.total_pnl >= 0 ? 'zm-glass-green' : 'zm-glass-red'" class="p-4 cursor-pointer hover:scale-[1.01] transition space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded" :class="t.account_id==='A' ? 'bg-emerald-500/25 text-emerald-300' : 'bg-amber-500/25 text-amber-300'" x-text="'Acc ' + t.account_id"></span>
+              <span class="font-bold mono text-base" style="color: var(--text-heading);" x-text="t.symbol"></span>
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded" :class="t.side==='LONG' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'" x-text="t.side + ' · ' + t.leverage + 'x'"></span>
+            </div>
+            <div class="text-right mono">
+              <div class="font-bold text-base" :class="t.total_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(t.total_pnl >= 0 ? '+' : '') + ZM.fmtNum(t.total_pnl, 4) + ' USDT'"></div>
+              <div class="text-[11px]" :class="t.total_pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'" x-text="ZM.fmtPkr(t.realized_pnl_pkr)"></div>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-[11px] mono pt-2 border-t" style="border-color: var(--border);">
+            <div><span class="block text-[9px]" style="color: var(--text-muted);">Entry</span><span x-text="ZM.fmtPrice(t.entry_price)"></span></div>
+            <div><span class="block text-[9px]" style="color: var(--text-muted);">Live</span><span class="font-semibold" x-text="ZM.fmtPrice(t.live_price)"></span></div>
+            <div><span class="block text-[9px]" style="color: var(--text-muted);">Stop Loss</span><span class="text-rose-400" x-text="ZM.fmtPrice(t.stop_loss)"></span></div>
+            <div><span class="block text-[9px]" style="color: var(--text-muted);">TP1 / TP2</span><span class="text-emerald-400" x-text="ZM.fmtPrice(t.tp1)"></span></div>
+            <div><span class="block text-[9px]" style="color: var(--text-muted);">Margin</span><span x-text="'$' + ZM.fmtNum(t.margin, 1)"></span></div>
+            <div><span class="block text-[9px]" style="color: var(--text-muted);">Close Timer</span><span x-text="ZM.elapsedAgo(t.opened_at, nowTick) + ' / ' + ZM.countdown(t.expected_close_at, nowTick)"></span></div>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <!-- Section 2: Closed Trades -->
+  <div class="space-y-3">
+    <h2 class="text-sm font-bold" style="color: var(--text-heading);">Closed Trades (<span x-text="closedTrades.length"></span>)</h2>
+    <div class="zm-card p-4 overflow-x-auto">
+      <table class="w-full text-xs text-left mono">
+        <thead class="uppercase text-[10px] border-b" style="color: var(--text-muted); border-color: var(--border);">
+          <tr><th class="py-2 pr-3">Acc</th><th class="py-2 px-3">Coin</th><th class="py-2 px-3">Side</th><th class="py-2 px-3 text-right">Entry → Exit</th><th class="py-2 px-3 text-right">PnL (USDT / PKR)</th><th class="py-2 pl-3">Reason</th></tr>
+        </thead>
+        <tbody class="divide-y" style="border-color: var(--border);">
+          <template x-for="t in closedTrades" :key="t.id">
+            <tr @click="openRow(t)" class="hover:bg-sky-500/5 cursor-pointer">
+              <td class="py-2.5 pr-3 font-bold" x-text="t.account_id"></td>
+              <td class="py-2.5 px-3 font-bold" style="color: var(--text-heading);" x-text="t.symbol"></td>
+              <td class="py-2.5 px-3" :class="t.side==='LONG' ? 'text-emerald-400' : 'text-rose-400'" x-text="t.side"></td>
+              <td class="py-2.5 px-3 text-right" x-text="ZM.fmtPrice(t.entry_price) + ' → ' + ZM.fmtPrice(t.exit_price)"></td>
+              <td class="py-2.5 px-3 text-right font-bold" :class="t.total_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'" x-text="(t.total_pnl >= 0 ? '+' : '') + ZM.fmtNum(t.total_pnl, 3) + ' (' + ZM.fmtPkr(t.realized_pnl_pkr) + ')'"></td>
+              <td class="py-2.5 pl-3" x-text="t.exit_reason || 'CLOSED'"></td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+      <div x-show="closedTrades.length === 0" class="text-xs py-6 text-center" style="color: var(--text-muted);">No closed trades yet.</div>
+    </div>
+  </div>
+
+  <!-- Section 3: Signals -->
+  <div class="space-y-3">
+    <h2 class="text-sm font-bold" style="color: var(--text-heading);">Recent Signals (<span x-text="signals.length"></span>)</h2>
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+      <template x-for="s in signals.slice(0, 12)" :key="s.id">
+        <a :href="'/coin/' + s.symbol" class="zm-card px-3.5 py-2.5 flex items-center justify-between text-xs mono">
+          <div class="flex items-center gap-2"><span class="font-bold" :class="s.side==='LONG' ? 'text-emerald-400' : 'text-rose-400'" x-text="s.side"></span><span class="font-bold" style="color: var(--text-heading);" x-text="s.symbol"></span></div>
+          <div class="flex items-center gap-2"><span class="text-[10px]" style="color: var(--text-muted);" x-text="s.tier"></span><span class="font-bold text-sky-400" x-text="s.score"></span></div>
+        </a>
+      </template>
+    </div>
+  </div>
+
+  {% if user and user.role == 'OWNER' %}
+  <div x-show="drawerOpen" class="fixed inset-0 z-40 flex justify-end bg-black/60 backdrop-blur-sm" @click.self="drawerOpen=false">
+    <div class="w-full max-w-md h-full overflow-y-auto p-6 space-y-4 border-l" style="background: var(--surface-solid); border-color: var(--border);">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-base text-sky-400">Owner Trade Inspector</h3>
+        <button @click="drawerOpen=false" class="zm-card-soft px-2.5 py-1 text-xs">Close</button>
+      </div>
+      <template x-if="ownerDetail">
+        <div class="space-y-3 text-xs mono">
+          <div class="zm-card-soft p-3 space-y-1">
+            <div class="font-bold text-sm" x-text="ownerDetail.trade.symbol + ' · ' + ownerDetail.trade.side + ' (Acc ' + ownerDetail.trade.account_id + ')'"></div>
+            <div>Strategy: <strong class="text-sky-400" x-text="ownerDetail.trade.strategy_name || '—'"></strong></div>
+            <div>Technique: <strong x-text="ownerDetail.trade.technique_name || '—'"></strong></div>
+            <div>Regime: <strong x-text="ownerDetail.trade.regime || '—'"></strong></div>
+            <div>Auditor Grade: <strong class="text-emerald-400" x-text="ownerDetail.trade.auditor_grade || 'PENDING'"></strong></div>
+          </div>
+          <div class="zm-card-soft p-3 space-y-1">
+            <div>Initial SL: <span x-text="ZM.fmtPrice(ownerDetail.overlay.initial_sl)"></span></div>
+            <div>Current SL: <span x-text="ZM.fmtPrice(ownerDetail.overlay.current_sl)"></span></div>
+            <div>Trailing Stop: <span x-text="ownerDetail.overlay.trailing_stop ? ZM.fmtPrice(ownerDetail.overlay.trailing_stop) : '—'"></span></div>
+            <div>Profit Locked: <span x-text="ownerDetail.overlay.profit_locked ? 'YES' : 'NO'"></span></div>
+            <div>Exit Reason: <span x-text="ownerDetail.overlay.exit_reason || 'OPEN'"></span></div>
+          </div>
+          <template x-if="ownerDetail.signal">
+            <div class="zm-card-soft p-3 space-y-2">
+              <div class="font-bold text-sky-400">Rules Matched &amp; Time Machine</div>
+              <pre class="text-[10px] overflow-x-auto bg-black/30 p-2 rounded" x-text="JSON.stringify(ownerDetail.signal.time_machine, null, 2)"></pre>
+              <pre class="text-[10px] overflow-x-auto bg-black/30 p-2 rounded" x-text="JSON.stringify(ownerDetail.signal.score_breakdown, null, 2)"></pre>
+            </div>
+          </template>
+        </div>
+      </template>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function tradesPage() {
+    return {
+      acc: "", search: "", openTrades: [], closedTrades: [], signals: [], drawerOpen: false, ownerDetail: null, nowTick: 0,
+      async load() {
+        if (!this._tickStarted) { this._tickStarted = true; setInterval(() => { this.nowTick++; }, 1000); }
+        const p1 = new URLSearchParams({ status: "ACTIVE", limit: "100" });
+        const p2 = new URLSearchParams({ status: "CLOSED", limit: "150" });
+        const p3 = new URLSearchParams({ limit: "30" });
+        for (const p of [p1, p2, p3]) {
+          if (this.acc) p.set("account_id", this.acc);
+          if (this.search.trim()) p.set("search", this.search.trim());
+        }
+        const [r1, r2, r3] = await Promise.all([
+          fetch("/api/trades?" + p1.toString()),
+          fetch("/api/trades?" + p2.toString()),
+          fetch("/api/signals?" + p3.toString()),
+        ]);
+        if (r1.ok) this.openTrades = (await r1.json()).trades || [];
+        if (r2.ok) this.closedTrades = (await r2.json()).trades || [];
+        if (r3.ok) this.signals = (await r3.json()).signals || [];
+      },
+      async openRow(t) {
+        {% if user and user.role == 'OWNER' %}
+        const r = await fetch("/api/owner/trade/" + t.id);
+        if (r.ok) { this.ownerDetail = await r.json(); this.drawerOpen = true; return; }
+        {% endif %}
+        window.location.href = "/coin/" + t.symbol;
+      },
+    };
+  }
+</script>
+{% endblock %}

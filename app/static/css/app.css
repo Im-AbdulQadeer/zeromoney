@@ -1,0 +1,139 @@
+/* Zero Money Terminal V2 — 2026 Apple-Glass FinTech Design */
+:root {
+  --bg: #070b13;
+  --surface: rgba(15, 23, 38, 0.72);
+  --surface-solid: #0f1726;
+  --surface-2: rgba(255, 255, 255, 0.04);
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow: 0 14px 36px -12px rgba(0, 0, 0, 0.55);
+  --text: #e2e8f0;
+  --text-muted: #94a3b8;
+  --text-heading: #f8fafc;
+  --accent: #38bdf8;
+  --profit: #10b981;
+  --loss: #f43f5e;
+  --warn: #f59e0b;
+}
+
+html.light {
+  --bg: #eef2f8;
+  --surface: rgba(255, 255, 255, 0.78);
+  --surface-solid: #ffffff;
+  --surface-2: rgba(15, 23, 42, 0.04);
+  --border: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.17);
+  --highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow: 0 12px 30px -12px rgba(15, 23, 42, 0.12);
+  --text: #1e293b;
+  --text-muted: #64748b;
+  --text-heading: #0f172a;
+  --accent: #0284c7;
+  --profit: #059669;
+  --loss: #e11d48;
+  --warn: #d97706;
+}
+
+html, body {
+  background-color: var(--bg);
+  background-image: radial-gradient(circle at 15% -10%, rgba(56, 189, 248, 0.11), transparent 45%),
+                    radial-gradient(circle at 85% 0%, rgba(16, 185, 129, 0.07), transparent 40%);
+  background-attachment: fixed;
+  color: var(--text);
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.zm-card {
+  background: var(--surface);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid var(--border);
+  box-shadow: var(--highlight), var(--shadow);
+  border-radius: 18px;
+}
+
+.zm-card-soft {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  box-shadow: var(--highlight);
+  border-radius: 13px;
+}
+
+.zm-glass-green {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(15, 23, 38, 0.78) 65%);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(16, 185, 129, 0.36);
+  box-shadow: inset 0 1px 0 rgba(110, 231, 183, 0.18), var(--shadow);
+  border-radius: 18px;
+}
+
+.zm-glass-red {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.18), rgba(15, 23, 38, 0.78) 65%);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(244, 63, 94, 0.36);
+  box-shadow: inset 0 1px 0 rgba(253, 164, 175, 0.18), var(--shadow);
+  border-radius: 18px;
+}
+
+html.light .zm-glass-green {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(255, 255, 255, 0.88) 70%);
+}
+html.light .zm-glass-red {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.15), rgba(255, 255, 255, 0.88) 70%);
+}
+
+.zm-input {
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text-heading);
+  border-radius: 11px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.zm-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.15);
+}
+
+.zm-nav-link {
+  color: var(--text-muted);
+  border-radius: 11px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.zm-nav-link:hover {
+  background: rgba(56, 189, 248, 0.10);
+  color: var(--text-heading);
+}
+.zm-nav-active {
+  background: rgba(56, 189, 248, 0.15);
+  color: var(--accent);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+}
+
+.logo-wordmark-wrap { background: transparent; border-radius: 8px; }
+html.light .logo-wordmark-wrap { background: #090e18; padding: 3px 8px; }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+@media (max-width: 767px) {
+  .desktop-only { display: none !important; }
+  main.zm-main { padding-bottom: 88px; }
+}
+@media (min-width: 768px) {
+  .mobile-only { display: none !important; }
+}
+@media print {
+  aside, header, nav.mobile-only, .no-print { display: none !important; }
+  html, body { background: #ffffff !important; color: #000000 !important; }
+  .zm-card, .zm-card-soft, .zm-glass-green, .zm-glass-red { border: 1px solid #cbd5e1 !important; background: #ffffff !important; break-inside: avoid; }
+}

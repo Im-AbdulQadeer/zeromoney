@@ -1,0 +1,6 @@
+[Unit]
+Description=Watchdog health check for Zero Money Trading Terminal V2
+
+[Service]
+Type=oneshot
+ExecStart=/home/azureuser/trading/deploy/trading-watch.sh
