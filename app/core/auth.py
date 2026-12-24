@@ -490,6 +490,18 @@ def create_session(
     return raw_token, session_id, device_label, deactivated
 
 
+def is_user_expired(expires_at: str | None) -> bool:
+    if not expires_at:
+        return False
+    try:
+        dt = datetime.fromisoformat(str(expires_at))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return datetime.now(timezone.utc) >= dt
+    except ValueError:
+        return True
+
+
 def _is_expired(iso_timestamp: str, max_age_seconds: int) -> bool:
     """Return True if an ISO timestamp is older than max_age_seconds."""
     try:
@@ -535,7 +547,8 @@ def get_optional_user(request: Request) -> AuthenticatedUser | None:
                    u.id AS user_id,
                    u.email,
                    u.role,
-                   u.is_active AS user_active
+                   u.is_active AS user_active,
+                   u.expires_at AS user_expires_at
             FROM sessions s
             JOIN users u ON u.id = s.user_id
             WHERE s.token_hash = ?
@@ -547,6 +560,10 @@ def get_optional_user(request: Request) -> AuthenticatedUser | None:
     if row is None:
         return None
     if row["session_active"] != 1 or row["user_active"] != 1:
+        return None
+    if is_user_expired(row["user_expires_at"]):
+        with transaction(db_file) as conn:
+            conn.execute("UPDATE sessions SET is_active = 0 WHERE user_id = ? AND is_active = 1;", (row["user_id"],))
         return None
     if _is_expired(str(row["session_created_at"]), SESSION_MAX_AGE_SECONDS):
         with transaction(db_file) as conn:

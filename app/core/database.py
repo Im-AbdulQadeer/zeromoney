@@ -419,12 +419,20 @@ def transaction(db_path: str | Path | None = None) -> Iterator[sqlite3.Connectio
             conn.close()
 
 
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> None:
+    cols = {str(r[1]) for r in conn.execute(f"PRAGMA table_info({table});").fetchall()}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {ddl};")
+
+
 def init_db(db_path: str | Path | None = None) -> Path:
     """Create database directory, enable WAL mode, and initialize all tables & indexes."""
     resolved = _resolve_db_path(db_path)
     with transaction(resolved) as conn:
         for statement in SCHEMA_STATEMENTS:
             conn.execute(statement)
+        _ensure_column(conn, "users", "expires_at", "expires_at TEXT")
+        _ensure_column(conn, "users", "notify_prefs_json", "notify_prefs_json TEXT NOT NULL DEFAULT '{}'")
         for index_sql in INDEX_STATEMENTS:
             conn.execute(index_sql)
     return resolved

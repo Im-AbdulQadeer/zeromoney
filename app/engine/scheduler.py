@@ -183,7 +183,7 @@ class AutonomousScheduler:
                     conn,
                     account_id=acct,
                     audience="ALL",
-                    ntype="trade_opened",
+                    ntype="profit_locked",
                     title=f"[{acct}] Profit Locked: {sym}",
                     body=f"TP1 hit! 50% closed, Stop-Loss shifted to Break-Even ({ev.get('new_stop_loss')}).",
                     sentiment="PROFIT",
@@ -312,6 +312,15 @@ class AutonomousScheduler:
                     sig = res.get("signal")
                     if sig is not None:
                         s_cnt = 1
+                        _insert_notification(
+                            conn,
+                            account_id="A",
+                            audience="ALL",
+                            ntype="signal_created",
+                            title=f"Signal Created: {sym} {sig['side']} ({sig['tier']})",
+                            body=f"Score {sig['score']}/100 · Entry {market_price:.6g} · SL {sig['stop_loss']:.6g}",
+                            sentiment="INFO",
+                        )
                         res_a = res.get("A")
                         res_b = res.get("B")
                         if isinstance(res_a, dict) and res_a.get("opened"):
@@ -323,6 +332,16 @@ class AutonomousScheduler:
                                 ntype="trade_opened",
                                 title=f"[A] Trade Opened: {sym} {sig['side']}",
                                 body=f"Score {sig['score']} ({sig['tier']}) | Entry {market_price:.6g} | SL {sig['stop_loss']:.6g}",
+                                sentiment="INFO",
+                            )
+                        elif isinstance(res_a, dict) and res_a.get("reason"):
+                            _insert_notification(
+                                conn,
+                                account_id="A",
+                                audience="OWNER",
+                                ntype="signal_dismissed",
+                                title=f"[A] Signal Dismissed: {sym}",
+                                body=f"Veto reason: {res_a.get('reason')}",
                                 sentiment="INFO",
                             )
                         if isinstance(res_b, dict) and res_b.get("opened"):

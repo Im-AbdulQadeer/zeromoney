@@ -25,6 +25,33 @@ logger = logging.getLogger(__name__)
 DEFAULT_VAPID_PEM_PATH = BASE_DIR / "data" / "vapid.pem"
 DEFAULT_VAPID_SUBJECT = "mailto:work.abdul.qadeer@gmail.com"
 
+DEFAULT_NOTIFY_PREFS: dict[str, bool] = {
+    "enabled": True,
+    "trade_opened": True,
+    "trade_closed": True,
+    "signal_created": True,
+    "signal_dismissed": True,
+    "profit_locked": True,
+    "midnight_report": True,
+    "daily_limit": True,
+}
+
+
+def parse_notify_prefs(raw_json: str | None, *, role: str = "VIEWER") -> dict[str, bool]:
+    prefs = dict(DEFAULT_NOTIFY_PREFS)
+    if raw_json:
+        try:
+            loaded = json.loads(raw_json)
+            if isinstance(loaded, dict):
+                for k in prefs:
+                    if k in loaded and isinstance(loaded[k], bool):
+                        prefs[k] = loaded[k]
+        except ValueError:
+            pass
+    if role != "OWNER":
+        prefs.pop("signal_dismissed", None)
+    return prefs
+
 
 def get_vapid_pem_path(db_path: Path | None = None) -> Path:
     if db_path is not None:
@@ -93,6 +120,7 @@ def send_push_to_audience(
     conn: sqlite3.Connection,
     *,
     audience: str,
+    ntype: str = "general",
     title: str,
     body: str,
     sentiment: str = "INFO",
@@ -107,7 +135,7 @@ def send_push_to_audience(
     if aud == "OWNER":
         rows = conn.execute(
             """
-            SELECT ps.id, ps.endpoint, ps.p256dh, ps.auth
+            SELECT ps.id, ps.endpoint, ps.p256dh, ps.auth, u.role, u.notify_prefs_json
             FROM push_subscriptions ps
             JOIN users u ON u.id = ps.user_id
             WHERE u.is_active = 1 AND u.role = 'OWNER';
@@ -116,7 +144,7 @@ def send_push_to_audience(
     else:
         rows = conn.execute(
             """
-            SELECT ps.id, ps.endpoint, ps.p256dh, ps.auth
+            SELECT ps.id, ps.endpoint, ps.p256dh, ps.auth, u.role, u.notify_prefs_json
             FROM push_subscriptions ps
             JOIN users u ON u.id = ps.user_id
             WHERE u.is_active = 1;
@@ -144,7 +172,13 @@ def send_push_to_audience(
     sent = 0
     pruned = 0
     failed = 0
+    pref_key = "signal_created" if ntype == "signal" else ntype
     for r in rows:
+        prefs = parse_notify_prefs(r["notify_prefs_json"] if "notify_prefs_json" in r.keys() else None, role=str(r["role"]))
+        if not prefs.get("enabled", True):
+            continue
+        if pref_key in prefs and not prefs[pref_key]:
+            continue
         sub_info = {
             "endpoint": str(r["endpoint"]),
             "keys": {"p256dh": str(r["p256dh"]), "auth": str(r["auth"])},
@@ -195,6 +229,7 @@ def dispatch_pending_notifications(
         res = send_push_to_audience(
             conn,
             audience=str(r["audience"]),
+            ntype=str(r["ntype"]),
             title=str(r["title"]),
             body=str(r["body"]),
             sentiment=str(r["sentiment"] or "INFO"),

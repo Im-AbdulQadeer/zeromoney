@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field
 from app.core.auth import AuthenticatedUser, require_auth
 from app.core.config import get_settings
 from app.core.database import get_connection, transaction, utc_now_iso
-from app.core.push import get_vapid_pem_path, get_vapid_public_key_b64url
+import json
+from app.core.push import DEFAULT_NOTIFY_PREFS, get_vapid_pem_path, get_vapid_public_key_b64url, parse_notify_prefs
 
 router = APIRouter(tags=["notifications"])
 
@@ -18,6 +19,17 @@ router = APIRouter(tags=["notifications"])
 class PushKeys(BaseModel):
     p256dh: str = Field(min_length=16, max_length=256)
     auth: str = Field(min_length=8, max_length=128)
+
+
+class NotifyPrefsPayload(BaseModel):
+    enabled: bool | None = None
+    trade_opened: bool | None = None
+    trade_closed: bool | None = None
+    signal_created: bool | None = None
+    signal_dismissed: bool | None = None
+    profit_locked: bool | None = None
+    midnight_report: bool | None = None
+    daily_limit: bool | None = None
 
 
 class PushSubscribePayload(BaseModel):
@@ -55,6 +67,30 @@ def push_subscribe(
             (user.id, endpoint, payload.keys.p256dh.strip(), payload.keys.auth.strip(), now_iso),
         )
     return {"status": "subscribed"}
+
+
+@router.get("/api/notifications/preferences")
+def get_notification_preferences(user: AuthenticatedUser = Depends(require_auth)) -> dict[str, Any]:
+    with get_connection(get_settings().db_file, ensure_wal=False) as conn:
+        row = conn.execute("SELECT notify_prefs_json FROM users WHERE id = ? LIMIT 1;", (user.id,)).fetchone()
+    raw = str(row["notify_prefs_json"]) if row is not None else "{}"
+    return {"preferences": parse_notify_prefs(raw, role=user.role)}
+
+
+@router.put("/api/notifications/preferences")
+def update_notification_preferences(
+    payload: NotifyPrefsPayload,
+    user: AuthenticatedUser = Depends(require_auth),
+) -> dict[str, Any]:
+    with transaction(get_settings().db_file) as conn:
+        row = conn.execute("SELECT notify_prefs_json FROM users WHERE id = ? LIMIT 1;", (user.id,)).fetchone()
+        cur = parse_notify_prefs(str(row["notify_prefs_json"]) if row is not None else "{}", role="OWNER")
+        updates = payload.model_dump(exclude_none=True)
+        for k, v in updates.items():
+            if k in DEFAULT_NOTIFY_PREFS and (k != "signal_dismissed" or user.role == "OWNER"):
+                cur[k] = bool(v)
+        conn.execute("UPDATE users SET notify_prefs_json = ? WHERE id = ?;", (json.dumps(cur, sort_keys=True), user.id))
+    return {"preferences": parse_notify_prefs(json.dumps(cur), role=user.role)}
 
 
 @router.get("/api/notifications")

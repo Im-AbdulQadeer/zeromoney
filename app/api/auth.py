@@ -12,6 +12,7 @@ from app.core.auth import (
     create_session,
     get_client_ip,
     hash_token,
+    is_user_expired,
     is_valid_admin_slug,
     log_audit,
     login_limiter,
@@ -59,7 +60,7 @@ def _perform_role_login(
     with get_connection(settings.db_file, ensure_wal=False) as conn:
         row = conn.execute(
             """
-            SELECT id, email, password_hash, role, is_active
+            SELECT id, email, password_hash, role, is_active, expires_at
             FROM users
             WHERE email = ?
             LIMIT 1
@@ -73,10 +74,12 @@ def _perform_role_login(
         else (verify_dummy_password(payload.password) or False)
     )
 
+    expired_now = bool(row is not None and is_user_expired(row["expires_at"]))
     is_allowed = bool(
         row is not None
         and password_ok
         and row["is_active"] == 1
+        and (not expired_now)
         and str(row["role"]) == required_role
     )
 
@@ -86,6 +89,8 @@ def _perform_role_login(
         if row is not None and password_ok:
             if row["is_active"] != 1:
                 reason = "user_disabled"
+            elif expired_now:
+                reason = "account_expired"
             elif str(row["role"]) != required_role:
                 reason = "role_mismatch"
 

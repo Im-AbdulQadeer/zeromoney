@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -71,14 +72,35 @@ def _read_linux_ram() -> tuple[int | None, int | None]:
     return None, None
 
 
+def _normalize_expires_at(raw_iso: str | None, preset_hours: int | None) -> str | None:
+    if preset_hours is not None:
+        return (datetime.now(timezone.utc) + timedelta(hours=int(preset_hours))).isoformat(timespec="seconds")
+    if raw_iso is None:
+        return None
+    clean = raw_iso.strip()
+    if not clean:
+        return ""
+    try:
+        dt = datetime.fromisoformat(clean.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).isoformat(timespec="seconds")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid expiry date format.") from exc
+
+
 class ViewerCreatePayload(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=6, max_length=256)
+    expires_at: str | None = Field(default=None, max_length=64)
+    preset_hours: int | None = Field(default=None, ge=1, le=87600)
 
 
 class ViewerUpdatePayload(BaseModel):
     is_active: bool | None = None
     password: str | None = Field(default=None, min_length=6, max_length=256)
+    expires_at: str | None = Field(default=None, max_length=64)
+    preset_hours: int | None = Field(default=None, ge=1, le=87600)
 
 
 class ResetPayload(BaseModel):
@@ -152,7 +174,7 @@ def admin_list_viewers(
 ) -> dict[str, Any]:
     with get_connection(get_settings().db_file, ensure_wal=False) as conn:
         rows = conn.execute(
-            "SELECT id, email, is_active, created_at FROM users WHERE role = 'VIEWER' ORDER BY id DESC;"
+            "SELECT id, email, is_active, expires_at, created_at FROM users WHERE role = 'VIEWER' ORDER BY id DESC;"
         ).fetchall()
     return {"viewers": [dict(r) for r in rows]}
 
@@ -166,17 +188,19 @@ def admin_create_viewer(
 ) -> dict[str, Any]:
     email = normalize_email(payload.email)
     now_iso = utc_now_iso()
+    exp = _normalize_expires_at(payload.expires_at, payload.preset_hours)
+    exp_val = None if (exp is None or exp == "") else exp
     with transaction(get_settings().db_file) as conn:
         dup = conn.execute("SELECT id FROM users WHERE email = ? LIMIT 1;", (email,)).fetchone()
         if dup is not None:
             raise HTTPException(status_code=409, detail="Email already exists.")
         cur = conn.execute(
-            "INSERT INTO users (email, password_hash, role, is_active, created_at) VALUES (?, ?, 'VIEWER', 1, ?);",
-            (email, hash_password(payload.password), now_iso),
+            "INSERT INTO users (email, password_hash, role, is_active, expires_at, created_at) VALUES (?, ?, 'VIEWER', 1, ?, ?);",
+            (email, hash_password(payload.password), exp_val, now_iso),
         )
         vid = int(cur.lastrowid or 0)
-        log_audit(conn, owner.id, "VIEWER_CREATED", email, get_client_ip(request))
-    return {"id": vid, "email": email, "is_active": True}
+        log_audit(conn, owner.id, "VIEWER_CREATED", email, get_client_ip(request), {"expires_at": exp_val})
+    return {"id": vid, "email": email, "is_active": True, "expires_at": exp_val}
 
 
 @router.patch("/ctrl-{admin_slug}/api/viewers/{viewer_id}")
@@ -204,6 +228,11 @@ def admin_update_viewer(
             conn.execute("UPDATE users SET password_hash = ? WHERE id = ?;", (hash_password(payload.password), viewer_id))
             conn.execute("UPDATE sessions SET is_active = 0 WHERE user_id = ?;", (viewer_id,))
             log_audit(conn, owner.id, "VIEWER_PASSWORD_RESET", str(row["email"]), ip)
+        if payload.expires_at is not None or payload.preset_hours is not None:
+            exp = _normalize_expires_at(payload.expires_at, payload.preset_hours)
+            exp_val = None if (exp is None or exp == "") else exp
+            conn.execute("UPDATE users SET expires_at = ? WHERE id = ?;", (exp_val, viewer_id))
+            log_audit(conn, owner.id, "VIEWER_EXPIRY_UPDATED", str(row["email"]), ip, {"expires_at": exp_val})
     return {"id": viewer_id, "updated": True}
 
 
@@ -243,6 +272,20 @@ def admin_sessions(
             """
         ).fetchall()
     return {"sessions": [dict(r) for r in rows]}
+
+
+@router.post("/ctrl-{admin_slug}/api/viewers/revoke-all")
+def admin_revoke_all_viewers(
+    admin_slug: str,
+    request: Request,
+    owner: AuthenticatedUser = Depends(_require_admin_owner),
+) -> dict[str, int]:
+    with transaction(get_settings().db_file) as conn:
+        cur = conn.execute(
+            "UPDATE sessions SET is_active = 0 WHERE is_active = 1 AND user_id IN (SELECT id FROM users WHERE role = 'VIEWER');"
+        )
+        log_audit(conn, owner.id, "ALL_VIEWER_SESSIONS_REVOKED", "viewers", get_client_ip(request))
+    return {"revoked": max(0, int(cur.rowcount or 0))}
 
 
 @router.post("/ctrl-{admin_slug}/api/sessions/{session_id}/revoke")
