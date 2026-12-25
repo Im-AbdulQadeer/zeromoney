@@ -1,4 +1,4 @@
-"""Zero Money Trading Terminal V2 — FastAPI entrypoint (Step 28)."""
+"""Zero Money Trading Terminal V2 — FastAPI entrypoint (Step 30)."""
 
 from __future__ import annotations
 

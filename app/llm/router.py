@@ -167,7 +167,7 @@ class FreeLLMRouter:
             return 0
         with get_connection(db_path, ensure_wal=False) as conn:
             row = conn.execute(
-                "SELECT requests FROM llm_usage WHERE usage_date = ? AND provider = ? LIMIT 1;",
+                "SELECT MAX(0, requests - failures) AS requests FROM llm_usage WHERE usage_date = ? AND provider = ? LIMIT 1;",
                 (usage_date, provider),
             ).fetchone()
         return int(row["requests"]) if row is not None else 0

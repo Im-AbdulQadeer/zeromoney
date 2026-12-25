@@ -18,6 +18,7 @@ EXIT_REASON_TEXT: dict[str, str] = {
     "BREAKEVEN_LOCK": "Closed at fee-covered break-even after TP1 Profit Lock.",
     "STOP_LOSS": "Cut cleanly by mandatory Stop-Loss to protect capital.",
     "TIME_STOP": "Closed stale trade after max holding window with no follow-through.",
+    "MOMENTUM_DECAY": "Closed stalled intraday trade early after 10h with no follow-through.",
 }
 
 
@@ -203,3 +204,174 @@ def generate_midnight_reports(
         results[acct] = payload
 
     return results
+
+
+def _duration_minutes(opened_at: str | None, closed_at: str | None, now_utc: datetime) -> float | None:
+    if not opened_at:
+        return None
+    try:
+        s = datetime.fromisoformat(str(opened_at))
+        s = s if s.tzinfo else s.replace(tzinfo=timezone.utc)
+        if closed_at:
+            e = datetime.fromisoformat(str(closed_at))
+            e = e if e.tzinfo else e.replace(tzinfo=timezone.utc)
+        else:
+            e = now_utc
+        return round(max(0.0, (e - s).total_seconds()) / 60.0, 1)
+    except ValueError:
+        return None
+
+
+def _fmt_report_trade(row: sqlite3.Row, *, usd_pkr_rate: float, include_owner: bool, now_utc: datetime) -> dict[str, Any]:
+    keys = set(row.keys())
+    pnl = round(float(row["realized_pnl"] or 0.0), 4)
+    fees = round(float(row["fees_paid"] or 0.0), 4)
+    funding = round(float(row["funding_paid"] or 0.0), 4) if "funding_paid" in keys else 0.0
+    reason_code = str(row["exit_reason"] or "") if row["exit_reason"] else None
+    item: dict[str, Any] = {
+        "id": int(row["id"]),
+        "account_id": str(row["account_id"]),
+        "symbol": str(row["symbol"]),
+        "side": str(row["side"]),
+        "status": str(row["status"]),
+        "qty": float(row["qty"] or 0.0),
+        "remaining_qty": float(row["remaining_qty"] or 0.0),
+        "entry_price": float(row["entry_price"] or 0.0),
+        "exit_price": float(row["exit_price"]) if row["exit_price"] is not None else None,
+        "stop_loss": float(row["stop_loss"]) if row["stop_loss"] is not None else None,
+        "tp1": float(row["tp1"]) if row["tp1"] is not None else None,
+        "tp2": float(row["tp2"]) if row["tp2"] is not None else None,
+        "profit_locked": bool(int(row["profit_locked"] or 0)),
+        "realized_pnl": pnl,
+        "realized_pnl_pkr": round(pnl * usd_pkr_rate, 2),
+        "fees_paid": fees,
+        "fees_paid_pkr": round(fees * usd_pkr_rate, 2),
+        "funding_paid": funding,
+        "funding_paid_pkr": round(funding * usd_pkr_rate, 2),
+        "exit_reason": reason_code,
+        "exit_explanation": explain_exit_reason(reason_code) if reason_code else None,
+        "opened_at": row["opened_at"],
+        "closed_at": row["closed_at"],
+        "duration_minutes": _duration_minutes(row["opened_at"], row["closed_at"], now_utc),
+    }
+    if include_owner:
+        sname = str(row["strategy_name"] or "") if "strategy_name" in keys else ""
+        item["owner_details"] = {
+            "strategy_name": sname,
+            "technique_name": str(row["technique_name"] or "") if "technique_name" in keys else "",
+            "regime": str(row["regime"] or "") if "regime" in keys else "",
+            "auditor_grade": row["auditor_grade"] if "auditor_grade" in keys else None,
+            "exec_mode": "MAKER" if "_maker" in sname.lower() else "TAKER",
+        }
+    return item
+
+
+def build_live_day_snapshot(
+    conn: sqlite3.Connection,
+    report_date_str: str,
+    *,
+    account_id: str | None = None,
+    include_owner: bool = False,
+    usd_pkr_rate: float = 278.0,
+    tz_name: str = "Asia/Karachi",
+    now_utc: datetime | None = None,
+) -> dict[str, Any]:
+    """Live PKT calendar-day report with complete trades & strict Viewer concealment."""
+    tz = get_tz(tz_name)
+    now_dt = now_utc if now_utc is not None else datetime.now(timezone.utc)
+    today_pkt = now_dt.astimezone(tz).date().isoformat()
+    start_iso, end_iso = pkt_day_bounds_utc_iso(report_date_str, tz_name=tz_name)
+    accts = [account_id.upper().strip()] if account_id else ["A", "B"]
+
+    accounts_out: dict[str, Any] = {}
+    for acct in accts:
+        acc_row = conn.execute("SELECT id, cash, equity, max_open_trades, paused_until FROM accounts WHERE id = ? LIMIT 1;", (acct,)).fetchone()
+        if acc_row is None:
+            continue
+        closed_rows = conn.execute(
+            """
+            SELECT * FROM trades
+            WHERE account_id = ? AND status = 'CLOSED'
+              AND closed_at >= ? AND closed_at < ?
+            ORDER BY closed_at DESC, id DESC;
+            """,
+            (acct, start_iso, end_iso),
+        ).fetchall()
+        if report_date_str == today_pkt:
+            open_rows = conn.execute(
+                "SELECT * FROM trades WHERE account_id = ? AND status IN ('OPEN', 'PARTIAL') ORDER BY opened_at DESC, id DESC;",
+                (acct,),
+            ).fetchall()
+        else:
+            open_rows = conn.execute(
+                "SELECT * FROM trades WHERE account_id = ? AND status IN ('OPEN', 'PARTIAL') AND opened_at >= ? AND opened_at < ? ORDER BY opened_at DESC, id DESC;",
+                (acct, start_iso, end_iso),
+            ).fetchall()
+
+        closed_trades = [_fmt_report_trade(r, usd_pkr_rate=usd_pkr_rate, include_owner=include_owner, now_utc=now_dt) for r in closed_rows]
+        open_trades = [_fmt_report_trade(r, usd_pkr_rate=usd_pkr_rate, include_owner=include_owner, now_utc=now_dt) for r in open_rows]
+
+        pnls = [t["realized_pnl"] for t in closed_trades]
+        wins = sum(1 for x in pnls if x > 0.0)
+        losses = sum(1 for x in pnls if x < 0.0)
+        breakeven = sum(1 for x in pnls if x == 0.0)
+        gp = sum(x for x in pnls if x > 0.0)
+        gl = sum(abs(x) for x in pnls if x < 0.0)
+        pf = round(min(99.0, gp / gl) if gl > 0.0 else (99.0 if gp > 0.0 else 0.0), 2)
+        net_pnl = round(sum(pnls), 4)
+        tot_fees = round(sum(t["fees_paid"] for t in closed_trades + open_trades), 4)
+        tot_fund = round(sum(t["funding_paid"] for t in closed_trades + open_trades), 4)
+
+        best = max(closed_trades, key=lambda t: t["realized_pnl"]) if closed_trades else None
+        worst = min(closed_trades, key=lambda t: t["realized_pnl"]) if closed_trades else None
+
+        accounts_out[acct] = {
+            "account_id": acct,
+            "equity": round(float(acc_row["equity"] or 0.0), 4),
+            "equity_pkr": round(float(acc_row["equity"] or 0.0) * usd_pkr_rate, 2),
+            "cash": round(float(acc_row["cash"] or 0.0), 4),
+            "max_open_trades": int(acc_row["max_open_trades"] or 0),
+            "paused_until": acc_row["paused_until"],
+            "summary": {
+                "closed_count": len(closed_trades),
+                "open_count": len(open_trades),
+                "wins": wins,
+                "losses": losses,
+                "breakeven": breakeven,
+                "win_rate": round(wins / len(closed_trades), 4) if closed_trades else 0.0,
+                "profit_factor": pf,
+                "realized_pnl": net_pnl,
+                "realized_pnl_pkr": round(net_pnl * usd_pkr_rate, 2),
+                "total_fees": tot_fees,
+                "total_fees_pkr": round(tot_fees * usd_pkr_rate, 2),
+                "total_funding": tot_fund,
+                "total_funding_pkr": round(tot_fund * usd_pkr_rate, 2),
+                "best_trade": best,
+                "worst_trade": worst,
+            },
+            "closed_trades": closed_trades,
+            "open_trades": open_trades,
+        }
+
+    # Build last 14 available PKT dates (today, yesterday, plus dates with closed/opened trades)
+    dates_set = {today_pkt, (now_dt.astimezone(tz).date() - timedelta(days=1)).isoformat()}
+    for r in conn.execute("SELECT closed_at, opened_at FROM trades ORDER BY id DESC LIMIT 400;").fetchall():
+        for col in ("closed_at", "opened_at"):
+            val = r[col]
+            if val:
+                try:
+                    dt = datetime.fromisoformat(str(val))
+                    dt = dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+                    dates_set.add(dt.astimezone(tz).date().isoformat())
+                except ValueError:
+                    pass
+    avail = sorted(dates_set, reverse=True)[:14]
+
+    return {
+        "date": report_date_str,
+        "today_pkt": today_pkt,
+        "tz": tz_name,
+        "usd_pkr_rate": usd_pkr_rate,
+        "available_dates": avail,
+        "accounts": accounts_out,
+    }

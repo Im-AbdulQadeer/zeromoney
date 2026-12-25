@@ -99,7 +99,7 @@ def seed_defaults(
     owner_email_conflict: str | None = None
 
     accounts_seed = (
-        ("A", "Account A (AI Training Lab)", 1000.0, 1000.0, 1000.0, 30.0, 0.0, 4, 0, None, trading_day, 0, now),
+        ("A", "Account A (AI Training Lab)", 1000.0, 1000.0, 1000.0, 30.0, 0.0, 6, 0, None, trading_day, 0, now),
         ("B", "Account B (Personal Follow)", 10.0, 10.0, 10.0, 1.0, 0.0, 3, 0, None, trading_day, 0, now),
     )
 

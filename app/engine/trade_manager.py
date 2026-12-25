@@ -75,7 +75,7 @@ def maybe_reset_daily_counters(
     conn.execute(
         """
         UPDATE accounts
-        SET daily_loss_used = 0.0, trading_day = ?, updated_at = ?
+        SET daily_loss_used = 0.0, consecutive_losses = 0, paused_until = NULL, trading_day = ?, updated_at = ?
         WHERE id = ?;
         """,
         (day, utc_now_iso(), acct),
@@ -545,5 +545,9 @@ def manage_open_trades(
             if (not profit_locked and age >= timedelta(hours=_eff_h)) or (profit_locked and age >= timedelta(hours=_eff_r)):
                 events.append(_finalize_trade_close(conn, trade, raw_exit_price=price, exit_reason="TIME_STOP", now=now))
 
+    _t_pause = any(e.get("event") == "CLOSED" and e.get("cooldown_triggered") for e in events)
+    _t_win = any(e.get("event") == "CLOSED" and float(e.get("realized_pnl", 0.0)) > 0.0 for e in events)
+    if _t_pause and _t_win:
+        conn.execute("UPDATE accounts SET paused_until = NULL, consecutive_losses = 0, updated_at = ? WHERE id = ?;", (now_iso, acct))
     refresh_account_equity(conn, acct, live_prices, record_snapshot=record_snapshot, now_iso=now_iso)
     return events

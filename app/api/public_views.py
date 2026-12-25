@@ -314,7 +314,7 @@ def list_public_trades(
                 FROM trades t
                 LEFT JOIN signals s ON s.id = t.signal_id
                 {where_sql}
-                ORDER BY t.id DESC
+                ORDER BY COALESCE(t.closed_at, t.opened_at) DESC, t.id DESC
                 LIMIT ?;
                 """,
                 params + [limit],
@@ -613,3 +613,43 @@ def list_public_reports(
                     }
                 )
     return {"reports": items, "count": len(items)}
+
+
+@router.get("/api/reports/daily")
+def get_daily_report(
+    day: str = Query(default="today"),
+    account_id: Literal["A", "B"] | None = Query(default=None),
+    user: AuthenticatedUser = Depends(require_auth),
+) -> dict[str, Any]:
+    """Live PKT day-by-day trades & stats (strictly Viewer-safe; Owner gets strategy tags)."""
+    from datetime import date as _date, datetime as _dt, timedelta as _td, timezone as _tz
+    from fastapi import HTTPException as _HTTP
+    from app.engine.reports import build_live_day_snapshot, get_tz
+
+    tz = get_tz("Asia/Karachi")
+    today_d = _dt.now(_tz.utc).astimezone(tz).date()
+    raw = str(day or "today").strip().lower()
+    if raw == "today":
+        target = today_d.isoformat()
+    elif raw == "yesterday":
+        target = (today_d - _td(days=1)).isoformat()
+    else:
+        try:
+            target = _date.fromisoformat(raw).isoformat()
+        except ValueError as exc:
+            raise _HTTP(status_code=400, detail="Use day=today, yesterday, or YYYY-MM-DD.") from exc
+
+    with get_connection(get_settings().db_file, ensure_wal=False) as conn:
+        fx_row = conn.execute("SELECT value FROM settings WHERE key = 'usd_pkr_rate' LIMIT 1;").fetchone()
+        try:
+            rate = float(fx_row["value"]) if fx_row and fx_row["value"] else 278.0
+        except (TypeError, ValueError):
+            rate = 278.0
+        return build_live_day_snapshot(
+            conn,
+            target,
+            account_id=account_id,
+            include_owner=(str(getattr(user, "role", "")).upper() == "OWNER"),
+            usd_pkr_rate=rate,
+            tz_name="Asia/Karachi",
+        )

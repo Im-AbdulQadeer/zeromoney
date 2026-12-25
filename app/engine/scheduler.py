@@ -426,16 +426,34 @@ class AutonomousScheduler:
 
         res = await asyncio.to_thread(_work)
         if cfg.enable_live_feeds and (_need_ai.get('aud', 0) > 0 or _need_ai.get('tkt', 0) > 0):
+            _run_ai = True
             try:
-                from app.agents.researcher import run_deep_diagnostics
-                with transaction(cfg.db_file) as _c:
-                    _dg = run_deep_diagnostics(_c, account_id='A', create_proposals=False)
-                    await run_ai_agent_briefs(
-                        _c, FreeLLMRouter(settings=cfg), diag=_dg,
-                        audited_count=_need_ai.get('aud', 0), new_tickets=_need_ai.get('tkt', 0),
-                    )
-            except Exception as _exc:
-                logger.debug('Hourly AI brief skipped: %s', _exc)
+                with get_connection(cfg.db_file, ensure_wal=False) as _tc:
+                    _lr = _tc.execute("SELECT value FROM settings WHERE key = 'last_hourly_ai_at' LIMIT 1;").fetchone()
+                if _lr and _lr['value']:
+                    from datetime import datetime as _dt, timezone as _tz
+                    _prev = _dt.fromisoformat(str(_lr['value']))
+                    if (_dt.now(_tz.utc) - (_prev if _prev.tzinfo else _prev.replace(tzinfo=_tz.utc))).total_seconds() < 7200:
+                        _run_ai = False
+            except Exception:
+                pass
+            if _run_ai:
+                try:
+                    with transaction(cfg.db_file) as _sc:
+                        _sc.execute("INSERT INTO settings (key, value, updated_at) VALUES ('last_hourly_ai_at', ?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at;", (utc_now_iso(), utc_now_iso()))
+                except Exception:
+                    pass
+            if _run_ai and True:
+                try:
+                    from app.agents.researcher import run_deep_diagnostics
+                    with transaction(cfg.db_file) as _c:
+                        _dg = run_deep_diagnostics(_c, account_id='A', create_proposals=False)
+                        await run_ai_agent_briefs(
+                            _c, FreeLLMRouter(settings=cfg), diag=_dg,
+                            audited_count=_need_ai.get('aud', 0), new_tickets=_need_ai.get('tkt', 0),
+                        )
+                except Exception as _exc:
+                    logger.debug('Hourly AI brief skipped: %s', _exc)
         return res
 
     async def maybe_run_midnight_pk_job(self, *, now_dt: datetime | None = None) -> dict[str, Any] | None:

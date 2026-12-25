@@ -146,7 +146,7 @@ def test_seed_defaults_idempotent_and_exact_limits(tmp_path: Path) -> None:
 
         assert acc_a["start_balance"] == 1000.0
         assert acc_a["daily_loss_limit"] == 30.0
-        assert acc_a["max_open_trades"] == 4
+        assert acc_a["max_open_trades"] == 6
         assert acc_a["cash"] == 987.5
         assert acc_a["equity"] == 990.0
 
