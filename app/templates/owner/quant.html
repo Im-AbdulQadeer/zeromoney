@@ -1,0 +1,241 @@
+{% extends "base.html" %}
+{% block title %}Quant Lab — Owner Console{% endblock %}
+{% block mobile_title %}Quant Lab{% endblock %}
+{% block page_title %}Quant Lab &amp; Discovery{% endblock %}
+
+{% block content %}
+<div x-data="quantLab()" x-init="load()" class="space-y-5">
+  <div x-show="toast" x-cloak x-text="toast" class="fixed top-20 right-5 z-50 px-4 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-semibold"></div>
+
+  <!-- Top KPIs -->
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <div class="card p-5 space-y-2">
+      <div class="eyebrow ice">BTC Macro Leader Gate</div>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xl font-bold num t-head" x-text="intel.btc_gate?.btc_regime || 'NEUTRAL'"></span>
+        <span class="chip" :class="intel.btc_gate?.block_alt_long ? 'chip-down' : (intel.btc_gate?.block_alt_short ? 'chip-up' : '')" x-text="intel.btc_gate?.block_alt_long ? 'LONGs BLOCKED' : (intel.btc_gate?.block_alt_short ? 'SHORTs BLOCKED' : 'OPEN')"></span>
+      </div>
+      <div class="text-xs num t-muted" x-text="'15m ' + (intel.btc_gate?.ret_15m_pct ?? 0) + '% · 1h ' + (intel.btc_gate?.ret_1h_pct ?? 0) + '% · 4h ' + (intel.btc_gate?.ret_4h_pct ?? 0) + '%'"></div>
+    </div>
+    <div class="card p-5 space-y-2">
+      <div class="eyebrow gold">Market Sentiment &amp; Funding</div>
+      <div class="flex items-baseline gap-3">
+        <span class="text-2xl font-bold num t-head" x-text="intel.fear_greed != null ? intel.fear_greed + '/100' : '—'"></span>
+        <span class="text-xs t-muted">Fear &amp; Greed</span>
+        <span x-show="intel.fear_greed != null && intel.fear_greed <= 20" class="chip chip-gold">0.75× Risk</span>
+      </div>
+      <div class="text-xs num t-muted" x-text="(intel.funding_symbols || 0) + ' USDT-M funding feeds cached'"></div>
+    </div>
+    <div class="card p-5 space-y-2">
+      <div class="eyebrow up">Account A Live Diagnostics</div>
+      <div class="flex items-baseline gap-3">
+        <span class="text-2xl font-bold num t-head" x-text="'PF ' + (diag.overall?.profit_factor ?? 0)"></span>
+        <span class="text-xs num" :class="(diag.overall?.net_pnl ?? 0) >= 0 ? 'up' : 'down'" x-text="((diag.overall?.net_pnl ?? 0) >= 0 ? '+' : '') + (diag.overall?.net_pnl ?? 0).toFixed(2) + ' USDT'"></span>
+      </div>
+      <div class="text-xs num t-muted" x-text="'Closed: ' + (diag.overall?.trades ?? 0) + ' · WR: ' + ((diag.overall?.win_rate ?? 0)*100).toFixed(1) + '% · Fee drag: ' + (diag.overall?.fee_drag_pct ?? 0) + '%'"></div>
+    </div>
+  </div>
+
+  <!-- AI Daily Report Brief -->
+  <div x-show="blocklist.ai_daily_report" x-cloak class="card p-4 space-y-1.5 border border-sky-500/20">
+    <div class="flex items-center justify-between gap-2">
+      <div class="eyebrow ice">AI Report Maker · Daily Brief</div>
+      <span class="chip chip-ice num" x-text="'via ' + (blocklist.ai_daily_report?.provider || 'python')"></span>
+    </div>
+    <div class="text-sm font-semibold t-head" x-text="blocklist.ai_daily_report?.headline || 'Daily Brief'"></div>
+    <div class="text-xs t-muted" x-text="blocklist.ai_daily_report?.summary || ''"></div>
+    <div class="text-[11px] gold" x-show="blocklist.ai_daily_report?.tomorrow_watch" x-text="'Watch: ' + (blocklist.ai_daily_report?.tomorrow_watch || '')"></div>
+  </div>
+
+  <!-- Research Alerts & Blocklist Controls -->
+  <div class="card p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 class="text-sm font-semibold t-head">Toxic Coin &amp; PKT Hour Blocklist</h2>
+        <p class="text-[11px] t-muted">Enforced live inside the signal pipeline. Auto-block stays OFF until you opt in.</p>
+      </div>
+      <button type="button" @click="toggleAutoBlock()" class="btn btn-sm" :class="blocklist.auto_block_enabled ? 'btn-profit' : ''" x-text="blocklist.auto_block_enabled ? 'Auto-Block: ON' : 'Auto-Block: OFF'"></button>
+    </div>
+    <div x-show="hasAlerts()" class="flex flex-wrap gap-2 text-[11px] num">
+      <template x-for="c in (diag.alerts?.toxic_coins || [])" :key="'tc'+c">
+        <button type="button" @click="setBlock('symbol', c, !blocklist.blocked_symbols.includes(c))" class="chip chip-down" x-text="(blocklist.blocked_symbols.includes(c) ? 'Unblock ' : 'Block ') + c"></button>
+      </template>
+      <template x-for="h in (diag.alerts?.toxic_hours || [])" :key="'th'+h">
+        <button type="button" @click="setBlock('pkt_hour', h, !blocklist.blocked_pkt_hours.includes(h))" class="chip chip-gold" x-text="(blocklist.blocked_pkt_hours.includes(h) ? 'Unblock ' : 'Block ') + h + ' PKT'"></button>
+      </template>
+      <template x-for="sc in (diag.alerts?.sl_clusters || [])" :key="'sl'+sc">
+        <span class="chip chip-down" x-text="'SL Cluster: ' + sc"></span>
+      </template>
+      <span x-show="diag.alerts?.high_fee_drag" class="chip chip-gold">High Fee Drag (&gt;20%) — prefer MAKER 4h</span>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      <input x-model="newBlockSym" placeholder="Symbol e.g. XYZUSDT" class="zm-input px-3 py-1.5 w-40 num">
+      <button type="button" @click="if(newBlockSym.trim()){setBlock('symbol', newBlockSym.trim(), true); newBlockSym='';}" class="btn btn-sm">Block Coin</button>
+      <input x-model="newBlockHr" placeholder="PKT HH:00 e.g. 18:00" class="zm-input px-3 py-1.5 w-44 num">
+      <button type="button" @click="if(newBlockHr.trim()){setBlock('pkt_hour', newBlockHr.trim(), true); newBlockHr='';}" class="btn btn-sm">Block Hour</button>
+      <template x-for="s in (blocklist.blocked_symbols || [])" :key="'bsym'+s">
+        <button type="button" @click="setBlock('symbol', s, false)" class="chip chip-down" x-text="s + ' ×'"></button>
+      </template>
+      <template x-for="h in (blocklist.blocked_pkt_hours || [])" :key="'bhr'+h">
+        <button type="button" @click="setBlock('pkt_hour', h, false)" class="chip chip-gold" x-text="h + ' PKT ×'"></button>
+      </template>
+    </div>
+  </div>
+
+  <!-- Walk-Forward Discovery Lab Runner -->
+  <div class="card p-5 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 class="text-sm font-semibold t-head">Walk-Forward Backtest &amp; Discovery Lab</h2>
+        <p class="text-[11px] t-muted">Free Binance history + real 8h funding + 70/30 zero-leakage EMA200 OOS split. Max 5 coins per run.</p>
+      </div>
+      <span x-show="btRunning" class="chip chip-ice">Running…</span>
+    </div>
+    <form @submit.prevent="startBacktest()" class="flex flex-wrap items-center gap-2 text-xs">
+      <input x-model="form.symbols" type="text" placeholder="BTCUSDT,ETHUSDT,SOLUSDT" class="zm-input px-3 py-2 flex-1 min-w-[200px] num">
+      <select x-model="form.interval" class="zm-input px-3 py-2 num"><option value="4h">4h</option><option value="1h">1h</option></select>
+      <select x-model.number="form.days" class="zm-input px-3 py-2 num"><option :value="90">90d</option><option :value="180">180d</option><option :value="365">365d</option></select>
+      <label class="inline-flex items-center gap-1.5 px-2"><input type="checkbox" x-model="form.discover">All 8</label>
+      <label class="inline-flex items-center gap-1.5 px-2"><input type="checkbox" x-model="form.promote">Auto-Promote</label>
+      <button :disabled="btRunning" type="submit" class="btn btn-profit btn-sm">Run Backtest</button>
+    </form>
+  </div>
+
+  <!-- Out-of-Sample Leaderboard -->
+  <div class="card p-4 overflow-x-auto space-y-3">
+    <div class="flex items-center justify-between">
+      <h2 class="text-sm font-semibold t-head">Walk-Forward OOS Leaderboard</h2>
+      <button type="button" @click="load()" class="btn btn-sm">Refresh</button>
+    </div>
+    <table class="tbl num text-xs">
+      <thead><tr><th>Coin</th><th>Strategy</th><th>Mode</th><th class="r">N</th><th class="r">WR%</th><th class="r">PF</th><th class="r">Net</th><th class="r">DD%</th><th class="r">Status</th></tr></thead>
+      <tbody>
+        <template x-for="r in runs" :key="r.id">
+          <tr>
+            <td class="font-semibold t-head" x-text="r.symbol"></td>
+            <td x-text="r.strategy_name"></td>
+            <td><span class="chip" :class="r.exec_mode==='MAKER'?'chip-gold':''" x-text="r.exec_mode"></span></td>
+            <td class="r" x-text="r.oos_trades"></td>
+            <td class="r" x-text="(r.oos_win_rate*100).toFixed(1)+'%'"></td>
+            <td class="r font-semibold" :class="r.oos_profit_factor>=1.2?'up':'down'" x-text="r.oos_profit_factor.toFixed(2)"></td>
+            <td class="r font-semibold" :class="r.oos_net_pnl>=0?'up':'down'" x-text="(r.oos_net_pnl>=0?'+':'')+r.oos_net_pnl.toFixed(2)"></td>
+            <td class="r" x-text="r.oos_max_dd_pct.toFixed(1)+'%'"></td>
+            <td class="r"><span class="chip" :class="r.passed?'chip-up':''" x-text="r.passed?'PASS':'WAIT'"></span></td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+    <div x-show="runs.length===0" class="text-xs text-center py-6 t-muted">No backtest runs saved yet.</div>
+  </div>
+
+  <!-- Live Per-Coin Microstructure Table -->
+  <div class="card p-4 overflow-x-auto space-y-3">
+    <div class="flex items-center justify-between">
+      <h2 class="text-sm font-semibold t-head">Live Derivatives Microstructure (Archived Per Coin)</h2>
+      <span class="chip num" x-text="intelCoins.length + ' coins'"></span>
+    </div>
+    <table class="tbl num text-xs">
+      <thead><tr><th>Coin</th><th class="r">Funding%</th><th class="r">OI Chg%</th><th class="r">Whale L/S</th><th class="r">Retail L/S</th><th class="r">Taker B/S</th><th class="r">OB Imb</th><th class="r">Spread%</th></tr></thead>
+      <tbody>
+        <template x-for="c in intelCoins" :key="c.symbol">
+          <tr>
+            <td class="font-semibold t-head" x-text="c.symbol"></td>
+            <td class="r" x-text="c.funding_rate != null ? (c.funding_rate*100).toFixed(4)+'%' : '—'"></td>
+            <td class="r" :class="(c.oi_change_pct ?? 0) >= 0 ? 'up' : 'down'" x-text="c.oi_change_pct != null ? c.oi_change_pct.toFixed(2)+'%' : '—'"></td>
+            <td class="r" x-text="c.whale_ls_ratio != null ? c.whale_ls_ratio.toFixed(2) : '—'"></td>
+            <td class="r" x-text="c.retail_ls_ratio != null ? c.retail_ls_ratio.toFixed(2) : '—'"></td>
+            <td class="r" x-text="c.taker_buy_sell_ratio != null ? c.taker_buy_sell_ratio.toFixed(2) : '—'"></td>
+            <td class="r" :class="(c.orderbook_imbalance ?? 0) >= 0 ? 'up' : 'down'" x-text="c.orderbook_imbalance != null ? c.orderbook_imbalance.toFixed(3) : '—'"></td>
+            <td class="r" x-text="c.spread_pct != null ? c.spread_pct.toFixed(3)+'%' : '—'"></td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+    <div x-show="intelCoins.length===0" class="text-xs text-center py-5 t-muted">Snapshots populate automatically as candidate setups trigger.</div>
+  </div>
+
+  <!-- Color-Coded PKT Hour & Coin Heatmap -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <div class="card p-4 space-y-2">
+      <h2 class="text-sm font-semibold t-head">PKT Hour Performance &amp; Fee Heatmap</h2>
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 num text-xs">
+        <template x-for="[k,v] in Object.entries(diag.by_pkt_hour || {})" :key="'bh'+k">
+          <div class="rounded-xl p-2.5 border" :style="heatStyle(v.net_pnl)">
+            <div class="font-bold t-head" x-text="k + ' PKT'"></div>
+            <div :class="v.net_pnl>=0?'up':'down'" x-text="(v.net_pnl>=0?'+':'')+v.net_pnl.toFixed(2)+' ('+v.trades+'t)'"></div>
+            <div class="text-[10px] t-muted" x-text="'WR '+(v.win_rate*100).toFixed(0)+'% · Fees '+v.fees.toFixed(2)"></div>
+          </div>
+        </template>
+      </div>
+      <div x-show="Object.keys(diag.by_pkt_hour||{}).length===0" class="text-xs py-4 text-center t-muted">No closed trades yet.</div>
+    </div>
+
+    <div class="card p-4 space-y-2">
+      <h2 class="text-sm font-semibold t-head">Coin Performance &amp; Fee Heatmap</h2>
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 num text-xs">
+        <template x-for="[k,v] in Object.entries(diag.by_coin || {})" :key="'bc'+k">
+          <div class="rounded-xl p-2.5 border" :style="heatStyle(v.net_pnl)">
+            <div class="font-bold t-head" x-text="k"></div>
+            <div :class="v.net_pnl>=0?'up':'down'" x-text="(v.net_pnl>=0?'+':'')+v.net_pnl.toFixed(2)+' ('+v.trades+'t)'"></div>
+            <div class="text-[10px] t-muted" x-text="'PF '+v.profit_factor+' · Fees '+v.fees.toFixed(2)"></div>
+          </div>
+        </template>
+      </div>
+      <div x-show="Object.keys(diag.by_coin||{}).length===0" class="text-xs py-4 text-center t-muted">No closed trades yet.</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function quantLab() {
+  return {
+    intel: {}, intelCoins: [], diag: {}, runs: [], btRunning: false, toast: "",
+    blocklist: { blocked_symbols: [], blocked_pkt_hours: [], auto_block_enabled: false, ai_daily_report: null },
+    newBlockSym: "", newBlockHr: "",
+    form: { symbols: "BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,DOGEUSDT", interval: "4h", days: 365, discover: true, promote: false },
+    notify(m) { this.toast = m; setTimeout(() => this.toast = "", 3500); },
+    hasAlerts() {
+      const a = this.diag.alerts || {};
+      return (a.toxic_coins?.length||0)+(a.toxic_hours?.length||0)+(a.weak_strategies?.length||0)+(a.sl_clusters?.length||0)+(a.high_fee_drag?1:0) > 0;
+    },
+    heatStyle(pnl) {
+      const mag = Math.min(0.45, Math.max(0.10, Math.abs(pnl || 0) / 40));
+      return (pnl || 0) >= 0
+        ? `background:rgba(16,185,129,${mag});border-color:rgba(16,185,129,0.35)`
+        : `background:rgba(244,63,94,${mag});border-color:rgba(244,63,94,0.35)`;
+    },
+    async load() {
+      const [ri, rd, rb, rbl] = await Promise.all([
+        fetch("/api/owner/intel"),
+        fetch("/api/owner/research/diagnostics?account_id=A"),
+        fetch("/api/owner/backtests?limit=40"),
+        fetch("/api/owner/research/blocklist"),
+      ]);
+      if (ri.ok) { const j = await ri.json(); this.intel = j.status || {}; this.intelCoins = j.coins || []; }
+      if (rd.ok) this.diag = await rd.json();
+      if (rb.ok) { const d = await rb.json(); this.runs = d.runs || []; this.btRunning = !!d.running; }
+      if (rbl.ok) this.blocklist = await rbl.json();
+    },
+    async setBlock(kind, value, block) {
+      const p = new URLSearchParams({ kind, value, block: String(block) });
+      const r = await fetch("/api/owner/research/blocklist?" + p.toString(), { method: "POST" });
+      if (r.ok) { const d = await r.json(); this.blocklist = { ...this.blocklist, ...d }; this.notify((block ? "Blocked " : "Unblocked ") + value); }
+    },
+    async toggleAutoBlock() {
+      const next = !this.blocklist.auto_block_enabled;
+      const p = new URLSearchParams({ kind: "auto_block", block: String(next) });
+      const r = await fetch("/api/owner/research/blocklist?" + p.toString(), { method: "POST" });
+      if (r.ok) { const d = await r.json(); this.blocklist = { ...this.blocklist, ...d }; this.notify("Auto-block " + (next ? "enabled" : "disabled")); }
+    },
+    async startBacktest() {
+      const p = new URLSearchParams({ symbols: this.form.symbols, interval: this.form.interval, days: String(this.form.days), discover: String(this.form.discover), promote: String(this.form.promote) });
+      const r = await fetch("/api/owner/backtests/run?" + p.toString(), { method: "POST" });
+      if (r.ok) { this.btRunning = true; this.notify("Backtest started! Refresh in ~20-40s."); setTimeout(() => this.load(), 15000); }
+      else { const d = await r.json().catch(()=>({})); this.notify(d.detail || "Could not start backtest."); }
+    },
+  };
+}
+</script>
+{% endblock %}

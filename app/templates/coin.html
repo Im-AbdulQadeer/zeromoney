@@ -40,8 +40,8 @@
     </div>
   </section>
 
-  <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_390px] gap-5 items-start">
-    <!-- ===== Chart ===== -->
+  <!-- ===== Chart (100% full width) ===== -->
+  <!-- ===== Chart ===== -->
     <section id="chart-shell" class="card p-3 md:p-4 min-w-0" :class="fullscreen ? 'chart-full' : ''">
       <div class="flex flex-wrap items-center justify-between gap-2.5 mb-3">
         <div class="seg" role="tablist" aria-label="Timeframe">
@@ -69,7 +69,7 @@
           <span class="t-head font-semibold">{{ symbol }} · <span x-text="interval"></span></span>
           <template x-if="legend"><span class="flex gap-3"><span>O <b class="t-head" x-text="ZM.fmtPrice(legend.o)"></b></span><span>H <b class="up" x-text="ZM.fmtPrice(legend.h)"></b></span><span>L <b class="down" x-text="ZM.fmtPrice(legend.l)"></b></span><span>C <b :class="ZM.cls(legend.c - legend.o)" x-text="ZM.fmtPrice(legend.c)"></b></span></span></template>
         </div>
-        <div id="tv-chart" class="chart-main w-full touch-pan-y" :class="fullscreen ? '' : 'h-[380px] md:h-[500px]'" :style="fullscreen ? 'flex:1 1 auto;min-height:260px' : ''"></div>
+        <div id="tv-chart" class="chart-main w-full touch-pan-y" :class="fullscreen ? '' : 'h-[360px] sm:h-[440px] md:h-[540px] xl:h-[640px]'" :style="fullscreen ? 'flex:1 1 auto;min-height:260px' : ''"></div>
         <div x-show="loading" x-cloak class="absolute inset-0 grid place-items-center" style="background:color-mix(in srgb, var(--surface-solid) 60%, transparent)"><svg class="w-6 h-6 spin gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 3a9 9 0 1 0 9 9" stroke-linecap="round"/></svg></div>
       </div>
 
@@ -84,113 +84,157 @@
       <div class="mt-3 flex items-center justify-between text-[10.5px] t-muted px-1"><span>Pinch / scroll to zoom · drag to pan</span><span class="num flex items-center gap-1.5"><span class="pulse"></span>live · 2s</span></div>
     </section>
 
-    <!-- ===== Decision rail ===== -->
-    <aside class="space-y-5 min-w-0 xl:sticky xl:top-24">
-      <section class="card spot p-5 space-y-4">
-        <div class="flex items-center justify-between relative" style="z-index:1"><span class="eyebrow">Terminal verdict</span><span class="chip num" x-text="interval + ' view'"></span></div>
-        <div class="verdict relative" style="z-index:1">
-          <div :class="verdict === 'BUY' ? 'buy' : ''">BUY</div>
-          <div :class="verdict === 'SELL' ? 'sell' : ''">SELL</div>
-          <div :class="verdict === 'HOLD' ? 'hold' : ''">HOLD</div>
-        </div>
-        <div class="flex items-center gap-4 relative" style="z-index:1">
-          <div class="ring-wrap gold" style="width:58px;height:58px">
-            <svg class="rg" width="58" height="58" viewBox="0 0 40 40"><circle class="ring-bg" cx="20" cy="20" r="16" stroke-width="3"></circle><circle class="ring-fg" cx="20" cy="20" r="16" stroke="currentColor" stroke-width="3" :stroke-dasharray="(ZM.candleProgress(interval, $store.now.t) * 1.0053) + ' 101'" style="transition:none"></circle></svg>
+  <!-- ===== Decision & trade panels (below the full-width chart) ===== -->
+  <div class="grid grid-cols-1 xl:grid-cols-2 gap-5 items-stretch">
+
+    <!-- ----- Card A: Terminal verdict ----- -->
+    <section class="card spot p-5 md:p-6 flex flex-col gap-5 min-w-0">
+      <div class="flex items-center justify-between gap-3 relative" style="z-index:1">
+        <div><div class="eyebrow">Terminal verdict</div><h3 class="h-title text-[16px] font-semibold mt-1">Decision for {{ symbol }}</h3></div>
+        <span class="chip chip-lg num" x-text="interval + ' view'"></span>
+      </div>
+      <div class="verdict verdict-xl relative" style="z-index:1">
+        <div :class="verdict === 'BUY' ? 'buy' : ''">BUY</div>
+        <div :class="verdict === 'SELL' ? 'sell' : ''">SELL</div>
+        <div :class="verdict === 'HOLD' ? 'hold' : ''">HOLD</div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 relative" style="z-index:1">
+        <div class="tile tile-roomy flex items-center gap-4">
+          <div class="ring-wrap gold shrink-0" style="width:62px;height:62px">
+            <svg class="rg" width="62" height="62" viewBox="0 0 40 40"><circle class="ring-bg" cx="20" cy="20" r="16" stroke-width="3"></circle><circle class="ring-fg" cx="20" cy="20" r="16" stroke="currentColor" stroke-width="3" :stroke-dasharray="(ZM.candleProgress(interval, $store.now.t) * 1.0053) + ' 101'" style="transition:none"></circle></svg>
             <span class="ring-n text-[10.5px]" x-text="ZM.candleCountdown(interval, $store.now.t)"></span>
           </div>
-          <div class="min-w-0 text-[12px]">
-            <div class="font-semibold t-head num" x-text="interval + ' candle closes in ' + ZM.candleCountdown(interval, $store.now.t)"></div>
-            <template x-if="signal"><div class="mt-1 num font-semibold" :class="sigTimer.expired ? 'down' : (sigTimer.forming ? 'gold' : 'up')" x-text="sigTimer.text"></div></template>
-            <template x-if="!signal"><div class="mt-1 t-muted">No active signal right now.</div></template>
+          <div class="min-w-0">
+            <span class="lbl">Candle close</span>
+            <div class="v num text-[15px] font-semibold t-head whitespace-nowrap" x-text="ZM.candleCountdown(interval, $store.now.t)"></div>
+            <div class="text-[11px] t-muted num mt-0.5" x-text="interval + ' candle closes in'"></div>
           </div>
         </div>
-      </section>
+        <div class="tile tile-roomy">
+          <span class="lbl">Signal status</span>
+          <template x-if="signal">
+            <div class="space-y-2">
+              <span class="chip chip-lg" :class="!signal.confirmed ? 'chip-gold' : (sigTimer.expired ? 'chip-down' : 'chip-up')" x-text="!signal.confirmed ? 'Not confirmed' : (sigTimer.expired ? 'Expired' : 'Confirmed · ' + signal.tier)"></span>
+              <div class="num text-[12px] font-semibold leading-snug" :class="sigTimer.expired ? 'down' : (sigTimer.forming ? 'gold' : 'up')" x-text="sigTimer.text"></div>
+            </div>
+          </template>
+          <template x-if="!signal"><div class="text-[12.5px] t-muted leading-snug">No active signal right now.</div></template>
+        </div>
+      </div>
+      <div class="flex items-center justify-between gap-3 text-[11px] t-muted relative mt-auto" style="z-index:1">
+        <span class="num flex items-center gap-1.5"><span class="pulse"></span>Live verdict · refreshed every 30s</span>
+        <span class="num" x-text="'AI score ' + (score !== null ? score : '—')"></span>
+      </div>
+    </section>
 
-      <!-- Open trade boxes -->
+    <!-- ----- Card B: Open trade(s) on this coin ----- -->
+    <section class="card p-5 md:p-6 space-y-4 min-w-0">
+      <div class="flex items-center justify-between gap-3">
+        <div><div class="eyebrow">Live position</div><h3 class="h-title text-[16px] font-semibold mt-1">Open trade on {{ symbol }}</h3></div>
+        <span class="chip num" x-text="openTrades.length"></span>
+      </div>
+      <div x-show="openTrades.length === 0" class="tile tile-roomy py-10 text-center text-[12.5px] t-muted leading-relaxed">No open trade on {{ symbol }} right now.<br>When the terminal opens a position it appears here with live PnL.</div>
       <template x-for="t in openTrades" :key="t.id">
-        <section :class="t.total_pnl >= 0 ? 'glow-up' : 'glow-down'" class="p-5 space-y-4">
-          <div class="flex items-start justify-between gap-3 relative" style="z-index:1">
+        <div :class="t.total_pnl >= 0 ? 'glow-up' : 'glow-down'" class="spot p-4 md:p-5 space-y-4">
+          <div class="flex flex-wrap items-start justify-between gap-3 relative" style="z-index:1">
             <div class="flex flex-wrap items-center gap-2">
               <span class="badge-acc" :class="t.account_id" x-text="t.account_id"></span>
               <span class="chip chip-lg" :class="t.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="t.side + ' · ' + t.leverage + 'x'"></span>
               <span x-show="t.profit_locked" class="chip chip-gold">PROFIT LOCKED</span>
             </div>
             <div class="text-right num">
-              <div class="disp text-[22px] font-semibold whitespace-nowrap" :class="ZM.cls(t.total_pnl)"><span x-tick:pnl4="t.total_pnl"></span><span class="text-[11px] t-muted"> USDT</span></div>
-              <div class="text-[11px] font-semibold" :class="ZM.cls(t.total_pnl)" x-text="ZM.fmtPkr(t.realized_pnl_pkr)"></div>
+              <div class="disp text-[24px] font-semibold whitespace-nowrap" :class="ZM.cls(t.total_pnl)"><span x-tick:pnl4="t.total_pnl"></span><span class="text-[11px] t-muted"> USDT</span></div>
+              <div class="text-[12px] font-semibold whitespace-nowrap" :class="ZM.cls(t.total_pnl)" x-text="ZM.fmtPkr(t.realized_pnl_pkr)"></div>
             </div>
           </div>
           <div class="relative" style="z-index:1">
             <div class="flex justify-between num text-[10.5px] mb-2"><span class="down" x-text="'SL ' + ZM.fmtPrice(t.stop_loss)"></span><span class="up" x-text="'TP1 ' + ZM.fmtPrice(t.tp1)"></span></div>
             <div class="railbar" :style="'--dot:' + (t.total_pnl >= 0 ? 'var(--c-profit)' : 'var(--c-loss)')"><span class="entry" :style="'left:' + ZM.railPos(t).e + '%'"></span><span class="dot" :style="'left:' + ZM.railPos(t).p + '%'"></span></div>
           </div>
-          <div class="grid grid-cols-2 gap-2 relative" style="z-index:1">
-            <div class="tile"><span class="lbl">Entry</span><div class="v num" x-text="ZM.fmtPrice(t.entry_price)"></div></div>
-            <div class="tile"><span class="lbl">Live price</span><div class="v num" x-text="ZM.fmtPrice(coin.last_price || t.live_price)"></div></div>
-            <div class="tile"><span class="lbl">Margin</span><div class="v num" x-text="'$' + ZM.fmtNum(t.margin, 2)"></div></div>
-            <div class="tile"><span class="lbl">Liquidation</span><div class="v num" x-text="ZM.fmtPrice(t.liquidation_price)"></div></div>
-            <div class="tile"><span class="lbl">Stop loss</span><div class="v num down" x-text="ZM.fmtPrice(t.stop_loss)"></div></div>
-            <div class="tile"><span class="lbl">Target (TP1/2)</span><div class="v num up" x-text="ZM.fmtPrice(t.tp1) + ' / ' + ZM.fmtPrice(t.tp2)"></div></div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 relative" style="z-index:1">
+            <div class="tile tile-roomy"><span class="lbl">Entry</span><div class="v num" x-text="ZM.fmtPrice(t.entry_price)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Live price</span><div class="v num" x-text="ZM.fmtPrice(coin.last_price || t.live_price)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Margin</span><div class="v num" x-text="'$' + ZM.fmtNum(t.margin, 2)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Leverage</span><div class="v num" x-text="t.leverage + 'x'"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Stop loss</span><div class="v num down" x-text="ZM.fmtPrice(t.stop_loss)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Liquidation</span><div class="v num" x-text="ZM.fmtPrice(t.liquidation_price)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Target TP1</span><div class="v num up" x-text="ZM.fmtPrice(t.tp1)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Target TP2</span><div class="v num up" x-text="ZM.fmtPrice(t.tp2)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Opened</span><div class="v num" x-text="ZM.elapsedAgo(t.opened_at, $store.now.t)"></div></div>
+            <div class="tile tile-roomy sm:col-span-3"><span class="lbl">Expected close</span><div class="v num" title="AI prediction based on max hold; closes dynamically on market rules" x-text="'Expected close in ' + ZM.countdown(t.expected_close_at, $store.now.t) + ' (estimate)'"></div></div>
           </div>
-          <div class="flex flex-wrap items-center justify-between gap-2 num text-[11px] t-muted relative" style="z-index:1">
-            <span x-text="'Opened ' + ZM.elapsedAgo(t.opened_at, $store.now.t)"></span>
-            <span title="AI prediction based on max hold; closes dynamically on market rules" x-text="'Expected close in ' + ZM.countdown(t.expected_close_at, $store.now.t) + ' (estimate)'"></span>
+        </div>
+      </template>
+    </section>
+
+    <!-- ----- Card C: Signal details ----- -->
+    <section class="card p-5 md:p-6 space-y-5 min-w-0 xl:col-span-2">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div><div class="eyebrow">Signal engine</div><h3 class="h-title text-[16px] font-semibold mt-1">Signal details</h3></div>
+        <template x-if="signal"><span class="chip chip-lg" :class="!signal.confirmed ? 'chip-gold' : (sigTimer.expired ? 'chip-down' : 'chip-up')" x-text="!signal.confirmed ? 'Not confirmed' : (sigTimer.expired ? 'Expired' : 'Confirmed · ' + signal.tier)"></span></template>
+      </div>
+      <div x-show="!signal" class="tile tile-roomy py-10 text-center text-[12.5px] t-muted">No active or recent signal on this coin.</div>
+      <template x-if="signal">
+        <div class="space-y-4">
+          <div class="tile tile-roomy">
+            <div class="font-semibold num text-[13px]" :class="sigTimer.expired ? 'down' : 'ice'" x-text="sigTimer.text"></div>
+            <div class="mt-1 text-[12px] t-muted leading-relaxed" x-text="signal.confirm_hint"></div>
           </div>
-        </section>
+          <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+            <div class="tile tile-roomy"><span class="lbl">Direction / score</span><div class="v num" :class="signal.side === 'LONG' ? 'up' : 'down'" x-text="signal.side + ' · ' + signal.score + '/100'"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Entry zone</span><div class="v num v-sm" x-text="ZM.fmtPrice(signal.entry_low) + ' – ' + ZM.fmtPrice(signal.entry_high)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Stop loss</span><div class="v num down" x-text="ZM.fmtPrice(signal.stop_loss)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">TP1 / TP2</span><div class="v num up v-sm" x-text="ZM.fmtPrice(signal.tp1) + ' / ' + ZM.fmtPrice(signal.tp2)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Risk : Reward</span><div class="v num" x-text="signal.rr != null ? ('1 : ' + ZM.fmtNum(signal.rr, 2)) : '—'"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Candle countdown</span><div class="v num gold" x-text="ZM.candleCountdown(signal.timeframe || interval, $store.now.t)"></div></div>
+          </div>
+        </div>
       </template>
 
-      <!-- Signal details -->
-      <section class="card p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="h-title text-[15px] font-semibold">Signal details</h3>
-          <template x-if="signal"><span class="chip chip-lg" :class="!signal.confirmed ? 'chip-gold' : (sigTimer.expired ? 'chip-down' : 'chip-up')" x-text="!signal.confirmed ? 'Not confirmed' : (sigTimer.expired ? 'Expired' : 'Confirmed · ' + signal.tier)"></span></template>
-        </div>
-        <div x-show="!signal" class="py-6 text-center text-[12px] t-muted">No active or recent signal on this coin.</div>
-        <template x-if="signal">
-          <div class="space-y-3">
-            <div class="tile text-[12px]"><div class="font-semibold num" :class="sigTimer.expired ? 'down' : 'ice'" x-text="sigTimer.text"></div><div class="mt-1 t-muted" x-text="signal.confirm_hint"></div></div>
-            <div class="grid grid-cols-2 gap-2">
-              <div class="tile"><span class="lbl">Direction / score</span><div class="v num" :class="signal.side === 'LONG' ? 'up' : 'down'" x-text="signal.side + ' · ' + signal.score + '/100'"></div></div>
-              <div class="tile"><span class="lbl">Entry zone</span><div class="v num text-[12px]" x-text="ZM.fmtPrice(signal.entry_low) + ' – ' + ZM.fmtPrice(signal.entry_high)"></div></div>
-              <div class="tile"><span class="lbl">Stop loss</span><div class="v num down" x-text="ZM.fmtPrice(signal.stop_loss)"></div></div>
-              <div class="tile"><span class="lbl">TP1 / TP2</span><div class="v num up text-[12px]" x-text="ZM.fmtPrice(signal.tp1) + ' / ' + ZM.fmtPrice(signal.tp2)"></div></div>
-            </div>
-          </div>
-        </template>
-
-        {% if user and user.role == 'OWNER' %}
-        <template x-if="ownerSignal">
-          <div class="pt-4 border-t hair space-y-3">
-            <div class="flex items-center justify-between gap-2"><span class="text-[12px] font-bold gold">Owner Entry Reason &amp; Time Machine Breakdown</span><span class="chip chip-ice" x-text="ownerSignal.regime"></span></div>
-            <div class="tile space-y-1 text-[12px]">
+      {% if user and user.role == 'OWNER' %}
+      <template x-if="ownerSignal">
+        <div class="pt-5 border-t hair space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2"><span class="text-[13px] font-bold gold">Owner Entry Reason &amp; Time Machine Breakdown</span><span class="chip chip-ice" x-text="ownerSignal.regime"></span></div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div class="tile tile-roomy space-y-1.5 text-[12.5px]">
               <div>Strategy: <strong class="gold" x-text="ownerSignal.strategy_name"></strong></div>
               <div>Technique: <strong class="t-head" x-text="ownerSignal.technique_name"></strong></div>
             </div>
             <div><div class="lbl mb-1">Time Machine Pre-Check</div><pre class="code" x-text="JSON.stringify(ownerSignal.time_machine, null, 2)"></pre></div>
           </div>
-        </template>
-        {% endif %}
-      </section>
-    </aside>
-  </div>
-
-  <!-- ===== Past closed trades ===== -->
-  <section class="card p-4 md:p-5">
-    <div class="flex items-center justify-between mb-3 px-1"><h3 class="h-title text-[15px] font-semibold">Past closed trades on {{ symbol }}</h3><span class="chip num" x-text="closedTrades.length"></span></div>
-    <div x-show="closedTrades.length === 0" class="py-10 text-center text-[12px] t-muted">No closed trades recorded for {{ symbol }} yet.</div>
-    <div x-show="closedTrades.length > 0" x-cloak>
-      <div class="trow-head eyebrow"><div>Account · Side</div><div>Entry → Exit</div><div>PnL (USDT / PKR)</div><div>Close reason</div><div>Closed</div></div>
-      <template x-for="ct in closedTrades" :key="ct.id">
-        <div class="trow" style="cursor:default">
-          <div class="c-sym flex items-center gap-2"><span class="badge-acc" :class="ct.account_id" x-text="ct.account_id"></span><span class="chip" :class="ct.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="ct.side"></span></div>
-          <div class="c-px num" x-text="ZM.fmtPrice(ct.entry_price) + ' → ' + ZM.fmtPrice(ct.exit_price)"></div>
-          <div class="c-pnl num"><div class="font-bold text-[13px]" :class="ZM.cls(ct.total_pnl)" x-text="ZM.fmtSigned(ct.total_pnl, 4)"></div><div class="text-[10.5px]" :class="ZM.cls(ct.total_pnl)" x-text="ZM.fmtPkr(ct.realized_pnl_pkr)"></div></div>
-          <div class="c-why" x-text="ct.exit_reason || 'CLOSED'"></div>
-          <div class="c-time num" x-text="ZM.fmtTime(ct.closed_at)"></div>
         </div>
       </template>
-    </div>
-  </section>
+      {% endif %}
+    </section>
+
+    <!-- ----- Card D: Past closed trades on this coin ----- -->
+    <section class="card p-4 md:p-6 space-y-4 min-w-0 xl:col-span-2">
+      <div class="flex items-center justify-between gap-3 px-1">
+        <div><div class="eyebrow">History</div><h3 class="h-title text-[16px] font-semibold mt-1">Past closed trades on {{ symbol }}</h3></div>
+        <span class="chip num" x-text="closedTrades.length"></span>
+      </div>
+      <div x-show="closedTrades.length === 0" class="tile tile-roomy py-10 text-center text-[12.5px] t-muted">No closed trades recorded for {{ symbol }} yet.</div>
+      <div x-show="closedTrades.length > 0" x-cloak class="overflow-x-auto">
+        <table class="tbl">
+          <thead><tr><th>Account</th><th>Side</th><th class="r">Entry</th><th class="r">Exit</th><th class="r">PnL (USDT)</th><th class="r">PnL (PKR)</th><th>Close reason</th><th class="r">Closed</th></tr></thead>
+          <tbody>
+            <template x-for="ct in closedTrades" :key="ct.id">
+              <tr>
+                <td><span class="badge-acc" :class="ct.account_id" x-text="ct.account_id"></span></td>
+                <td><span class="chip" :class="ct.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="ct.side"></span></td>
+                <td class="num r" x-text="ZM.fmtPrice(ct.entry_price)"></td>
+                <td class="num r" x-text="ZM.fmtPrice(ct.exit_price)"></td>
+                <td class="num r font-bold" :class="ZM.cls(ct.total_pnl)" x-text="ZM.fmtSigned(ct.total_pnl, 4)"></td>
+                <td class="num r" :class="ZM.cls(ct.total_pnl)" x-text="ZM.fmtPkr(ct.realized_pnl_pkr)"></td>
+                <td class="t-muted" x-text="ct.exit_reason || 'CLOSED'"></td>
+                <td class="num r t-muted" x-text="ZM.fmtTime(ct.closed_at)"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
 </div>
 {% endblock %}
 

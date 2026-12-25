@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
 from typing import Any
 
+MAKER_FEE_PCT = 0.0002
 TAKER_FEE_PCT = 0.0005  # 0.05% per leg (Binance USDT-M taker)
 SLIPPAGE_PCT = 0.0002   # 0.02% adverse fill slippage per leg
 
@@ -40,6 +41,8 @@ class AccountRiskProfile:
     allowed_tiers: frozenset[str]
     require_vault_approval: bool
     max_same_side_open: int | None = None
+    max_portfolio_margin_pct: float = 0.65
+    max_portfolio_heat_pct: float | None = None
 
 
 RISK_PROFILES: dict[str, AccountRiskProfile] = {
@@ -50,13 +53,15 @@ RISK_PROFILES: dict[str, AccountRiskProfile] = {
         max_risk_per_trade_usd=None,
         min_viable_risk_usd=1.0,
         max_leverage=5.0,
-        max_open_trades=4,
+        max_open_trades=6,
         max_fee_drag_pct=0.25,
         cooldown_losses=3,
         cooldown_hours=4,
         allowed_tiers=frozenset({"STRONG", "PRACTICE"}),
         require_vault_approval=False,
-        max_same_side_open=2,
+        max_same_side_open=3,
+        max_portfolio_margin_pct=0.60,
+        max_portfolio_heat_pct=0.035,
     ),
     "B": AccountRiskProfile(
         account_id="B",
@@ -71,6 +76,8 @@ RISK_PROFILES: dict[str, AccountRiskProfile] = {
         cooldown_hours=6,
         allowed_tiers=frozenset({"STRONG"}),
         require_vault_approval=True,
+        max_portfolio_margin_pct=0.80,
+        max_portfolio_heat_pct=None,
     ),
 }
 
@@ -111,6 +118,28 @@ def _is_paused(paused_until: str | None, now_dt: datetime) -> bool:
         return False
 
 
+def _open_portfolio_exposure(
+    conn: sqlite3.Connection, account_id: str, max_leverage: float
+) -> tuple[float, float]:
+    """Return (open_margin_usd, open_unlocked_risk_usd); profit-locked trades have 0 risk heat."""
+    rows = conn.execute(
+        "SELECT side, entry_price, stop_loss, remaining_qty, profit_locked FROM trades WHERE account_id = ? AND status IN ('OPEN', 'PARTIAL');",
+        (account_id,),
+    ).fetchall()
+    open_margin = open_heat = 0.0
+    for r in rows:
+        entry, sl, rem = float(r["entry_price"] or 0.0), float(r["stop_loss"] or 0.0), float(r["remaining_qty"] or 0.0)
+        if entry <= 0.0 or rem <= 0.0:
+            continue
+        notional = rem * entry
+        open_margin += notional / max_leverage
+        if int(r["profit_locked"] or 0) == 1:
+            continue
+        dist = max(0.0, entry - sl) if str(r["side"] or "").upper() == "LONG" else max(0.0, sl - entry)
+        open_heat += (dist * rem) + (notional * 2.0 * TAKER_FEE_PCT)
+    return open_margin, open_heat
+
+
 def evaluate_order_risk(
     conn: sqlite3.Connection,
     account_id: str,
@@ -119,6 +148,8 @@ def evaluate_order_risk(
     entry_price: float,
     coin_filters: dict[str, float | None] | None = None,
     vault_approved: bool = False,
+    exec_mode: str = "TAKER",
+    fear_greed: int | None = None,
     now_dt: datetime | None = None,
 ) -> dict[str, Any]:
     """Validate and size a trade strictly under the account's deterministic Risk Profile.
@@ -226,6 +257,8 @@ def evaluate_order_risk(
 
     # Position sizing capped by BOTH target risk, daily remaining budget, and max leverage
     target_risk = equity * profile.max_risk_per_trade_pct
+    if profile.account_id == "A" and fear_greed is not None and int(fear_greed) <= 20:
+        target_risk *= 0.75  # Dynamic Extreme Fear protection
     if profile.max_risk_per_trade_usd is not None:
         target_risk = min(target_risk, profile.max_risk_per_trade_usd)
     allowed_risk = min(target_risk, remaining_daily_budget)
@@ -253,7 +286,8 @@ def evaluate_order_risk(
         return {"approved": False, "reason": "below_min_notional"}
 
     # Ensure actual SL risk (including entry+exit taker fees) never exceeds budget
-    actual_round_trip_fees = notional * (2.0 * TAKER_FEE_PCT)
+    _ef = MAKER_FEE_PCT if str(exec_mode).upper() == "MAKER" else TAKER_FEE_PCT
+    actual_round_trip_fees = notional * (_ef + TAKER_FEE_PCT)
     actual_risk_usd = (qty * stop_dist) + actual_round_trip_fees
     if actual_risk_usd > remaining_daily_budget + 1e-6:
         return {"approved": False, "reason": "risk_exceeds_daily_budget"}
@@ -265,6 +299,13 @@ def evaluate_order_risk(
     fee_drag_pct = actual_round_trip_fees / expected_tp1_gross
     if fee_drag_pct > profile.max_fee_drag_pct:
         return {"approved": False, "reason": f"excess_fee_drag_{fee_drag_pct * 100.0:.1f}pct"}
+
+    open_margin, open_heat = _open_portfolio_exposure(conn, profile.account_id, profile.max_leverage)
+    new_margin = notional / profile.max_leverage
+    if open_margin + new_margin > (equity * profile.max_portfolio_margin_pct) + 1e-6:
+        return {"approved": False, "reason": "portfolio_margin_cap_reached"}
+    if profile.max_portfolio_heat_pct is not None and open_heat + actual_risk_usd > (equity * profile.max_portfolio_heat_pct) + 1e-6:
+        return {"approved": False, "reason": "portfolio_heat_cap_reached"}
 
     # Liquidation safety guard (stop distance must be well inside estimated liquidation distance)
     eff_leverage = notional / equity

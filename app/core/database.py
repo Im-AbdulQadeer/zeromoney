@@ -433,6 +433,16 @@ def init_db(db_path: str | Path | None = None) -> Path:
             conn.execute(statement)
         _ensure_column(conn, "users", "expires_at", "expires_at TEXT")
         _ensure_column(conn, "users", "notify_prefs_json", "notify_prefs_json TEXT NOT NULL DEFAULT '{}'")
+        _ensure_column(conn, "trades", "funding_paid", "funding_paid REAL NOT NULL DEFAULT 0.0")
+        _ensure_column(conn, "trades", "last_funding_at", "last_funding_at TEXT")
+        for _col in ("funding_rate", "open_interest", "oi_change_pct", "whale_ls_ratio", "retail_ls_ratio", "taker_buy_sell_ratio", "orderbook_imbalance"):
+            _ensure_column(conn, "coins", _col, f"{_col} REAL")
+        _ensure_column(conn, "coins", "intel_updated_at", "intel_updated_at TEXT")
+        conn.execute("""CREATE TABLE IF NOT EXISTS market_intel_history (id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, mark_price REAL, index_price REAL, funding_rate REAL, open_interest REAL, oi_change_pct REAL, whale_ls_ratio REAL, retail_ls_ratio REAL, taker_buy_sell_ratio REAL, orderbook_imbalance REAL, spread_pct REAL, fear_greed INTEGER, recorded_at TEXT NOT NULL);""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_intel_hist_sym_time ON market_intel_history(symbol, recorded_at DESC);")
+        _ensure_column(conn, "shadow_strategies", "exec_mode", "exec_mode TEXT NOT NULL DEFAULT 'TAKER'")
+        conn.execute("""CREATE TABLE IF NOT EXISTS backtest_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, strategy_name TEXT NOT NULL, exec_mode TEXT NOT NULL, bars_tested INTEGER NOT NULL, oos_trades INTEGER NOT NULL, oos_win_rate REAL NOT NULL, oos_profit_factor REAL NOT NULL, oos_net_pnl REAL NOT NULL, oos_max_dd_pct REAL NOT NULL, passed INTEGER NOT NULL DEFAULT 0, summary_json TEXT NOT NULL, created_at TEXT NOT NULL);""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_backtest_runs_rank ON backtest_runs(passed DESC, oos_profit_factor DESC);")
         for index_sql in INDEX_STATEMENTS:
             conn.execute(index_sql)
     return resolved

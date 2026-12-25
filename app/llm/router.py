@@ -33,23 +33,23 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
 DEFAULT_MODELS: dict[str, str] = {
     "groq": "openai/gpt-oss-20b",
-    "gemini": "gemini-3.5-flash-lite",
+    "gemini": "gemini-helium",
     "openrouter": "openrouter/free",
 }
 
 DAILY_CAPS: dict[str, int] = {
     "groq": 80,
-    "gemini": 80,
+    "gemini": 18,
     "openrouter": 40,
 }
 
-HTTP_TIMEOUT_SECONDS = 20.0
+HTTP_TIMEOUT_SECONDS = 35.0
 COOLDOWN_SECONDS = 15 * 60
 MAX_FAILURES_BEFORE_COOLDOWN = 3
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 _KEY_TOKEN_RE = re.compile(
-    r"\b(?:gsk|sk|AIza|xai|ghp|hf)_[A-Za-z0-9_\-]{12,}\b|\bsk-[A-Za-z0-9_\-]{16,}\b|\bAIza[0-9A-Za-z_\-]{20,}\b"
+    r"\b(?:gsk|sk|AIza|xai|ghp|hf)_[A-Za-z0-9_\-]{12,}\b|\bsk-[A-Za-z0-9_\-]{16,}\b|\bAIza[0-9A-Za-z_\-]{20,}\b|\bAQ\.[A-Za-z0-9_\-\.]{20,}\b"
 )
 _CTRL_PATH_RE = re.compile(r"/ctrl-[A-Za-z0-9_\-]+", re.IGNORECASE)
 _KV_SECRET_RE = re.compile(
@@ -238,7 +238,8 @@ class FreeLLMRouter:
                 "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
                 "generationConfig": {
                     "temperature": 0.2,
-                    "maxOutputTokens": max_tokens,
+                    "maxOutputTokens": max(max_tokens, 1500),
+                    "thinkingConfig": {"thinkingLevel": "MEDIUM"},
                     "responseMimeType": "application/json",
                 },
             }
@@ -250,7 +251,7 @@ class FreeLLMRouter:
             if not candidates:
                 return None, 200
             parts = ((candidates[0].get("content") or {}).get("parts")) or []
-            text_chunks = [p.get("text", "") for p in parts if isinstance(p, dict) and isinstance(p.get("text"), str)]
+            text_chunks = [p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought") and isinstance(p.get("text"), str)]
             joined = "\n".join(text_chunks).strip()
             return (joined if joined else None), 200
 
@@ -263,7 +264,7 @@ class FreeLLMRouter:
         system_prompt: str,
         user_prompt: str,
         fallback_fn: Callable[[], dict[str, Any]],
-        order: tuple[str, ...] = ("groq", "gemini", "openrouter"),
+        order: tuple[str, ...] = ("gemini", "groq", "openrouter"),
         max_tokens: int = 350,
     ) -> dict[str, Any]:
         """Try free LLM providers in order with secret redaction, falling back deterministically."""

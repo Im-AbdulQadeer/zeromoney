@@ -16,7 +16,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script defer src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
-  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="stylesheet" href="/static/css/app.css?v=22">
   <script>
     window.ZM_CTX = { auth: {{ 'true' if user else 'false' }}, role: {{ (user.role if user else '')|tojson }}, email: {{ (user.email if user else '')|tojson }} };
     window.ZM_PAGES = [
@@ -31,6 +31,7 @@
       { t: "Knowledge Vault", u: "/owner/knowledge", i: "brain-circuit" },
       { t: "Research", u: "/owner/research", i: "book-open" },
       { t: "AI Company", u: "/owner/company", i: "cpu" },
+      { t: "Quant Lab", u: "/owner/quant", i: "flask-conical" },
       {% endif %}
       { t: "Upcoming", u: "/upcoming", i: "sparkles" },
       { t: "About", u: "/about", i: "info" }
@@ -38,6 +39,7 @@
   </script>
   <script src="/static/js/app.js"></script>
   {% block head_extra %}{% endblock %}
+<style id="rail-compact-s28">.rail-nav .nav-i{height:34px!important;min-height:34px!important;padding-top:0!important;padding-bottom:0!important}.rail-nav .nav-sec{margin-top:6px!important;margin-bottom:2px!important}</style>
 </head>
 <body x-data="shellState()" x-init="init()">
   <div class="scene" aria-hidden="true"><span class="orb o1"></span><span class="orb o2"></span></div>
@@ -74,6 +76,7 @@
         {{ nav('/owner/knowledge', 'brain-circuit', 'Knowledge Vault', 'knowledge', active_nav) }}
         {{ nav('/owner/research', 'book-open', 'Research', 'research', active_nav) }}
         {{ nav('/owner/company', 'cpu', 'AI Company', 'company', active_nav) }}
+        {{ nav('/owner/quant', 'flask-conical', 'Quant Lab', 'quant', active_nav) }}
         {% endif %}
         {% endif %}
         <div class="nav-sec eyebrow">Discover</div>
@@ -183,6 +186,7 @@
         <a href="/owner/knowledge" class="sheet-tile"><i data-lucide="brain-circuit"></i>Knowledge Vault</a>
         <a href="/owner/research" class="sheet-tile"><i data-lucide="book-open"></i>Research</a>
         <a href="/owner/company" class="sheet-tile"><i data-lucide="cpu"></i>AI Company</a>
+<a href="/owner/quant" class="sheet-tile"><i data-lucide="flask-conical"></i>Quant Lab</a>
         {% endif %}
         <button type="button" class="sheet-tile" @click="moreOpen=false; openPalette()"><i data-lucide="search"></i>Search</button>
         <button type="button" onclick="ZM.logout()" class="sheet-tile" style="color:rgb(var(--c-loss))"><i data-lucide="log-out" style="color:rgb(var(--c-loss))"></i>Sign out</button>

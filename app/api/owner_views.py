@@ -102,7 +102,7 @@ def owner_shadow(_owner: AuthenticatedUser = Depends(require_owner)) -> dict[str
             for r in conn.execute(
                 """
                 SELECT * FROM shadow_strategies
-                ORDER BY CASE status WHEN 'TESTING' THEN 0 WHEN 'PROMOTED' THEN 1 ELSE 2 END, id DESC;
+                ORDER BY CASE status WHEN 'PROMOTED' THEN 0 WHEN 'TESTING' THEN 1 ELSE 2 END, id DESC;
                 """
             ).fetchall()
         ]
@@ -247,3 +247,135 @@ def owner_reports(
                 }
             )
     return {"reports": items, "count": len(items)}
+
+
+@router.get("/intel")
+def owner_intel_snapshot(
+    request: Request,
+    limit: int = Query(default=30, ge=1, le=200),
+    _owner: AuthenticatedUser = Depends(require_owner),
+) -> dict[str, Any]:
+    """Owner-only live BTC Leader Gate, Fear & Greed, and archived microstructure history."""
+    sched = getattr(request.app.state, "scheduler", None)
+    intel_svc = getattr(sched, "_intel", None)
+    status = intel_svc.get_status() if intel_svc is not None else {
+        "funding_symbols": 0, "fear_greed": None, "btc_gate": {"status": "unavailable"}, "last_refresh_at": None,
+    }
+    history: list[dict[str, Any]] = []
+    with get_connection(get_settings().db_file, ensure_wal=False) as conn:
+        try:
+            rows = conn.execute(
+                "SELECT * FROM market_intel_history ORDER BY id DESC LIMIT ?;", (limit,)
+            ).fetchall()
+            history = [dict(r) for r in rows]
+        except Exception:
+            history = []
+    coins: list[dict[str, Any]] = []
+    with get_connection(get_settings().db_file, ensure_wal=False) as _ic:
+        try:
+            _crows = _ic.execute(
+                "SELECT m.* FROM market_intel_history m "
+                "INNER JOIN (SELECT symbol, MAX(id) AS mid FROM market_intel_history GROUP BY symbol) x "
+                "ON m.id = x.mid ORDER BY m.symbol ASC LIMIT 40;"
+            ).fetchall()
+            coins = [dict(r) for r in _crows]
+        except Exception:
+            coins = []
+    return {"status": status, "history": history, "coins": coins, "count": len(history)}
+
+
+_BACKTEST_RUNNING = False
+
+
+@router.get("/backtests")
+def owner_list_backtests(
+    limit: int = Query(default=40, ge=1, le=200),
+    _owner: AuthenticatedUser = Depends(require_owner),
+) -> dict[str, Any]:
+    """Owner-only walk-forward backtest leaderboard."""
+    with get_connection(get_settings().db_file, ensure_wal=False) as conn:
+        try:
+            rows = conn.execute(
+                "SELECT id, symbol, strategy_name, exec_mode, bars_tested, oos_trades, oos_win_rate, oos_profit_factor, oos_net_pnl, oos_max_dd_pct, passed, created_at FROM backtest_runs ORDER BY passed DESC, oos_profit_factor DESC, id DESC LIMIT ?;",
+                (limit,),
+            ).fetchall()
+            items = [dict(r) for r in rows]
+        except Exception:
+            items = []
+    return {"runs": items, "count": len(items), "running": _BACKTEST_RUNNING}
+
+
+@router.post("/backtests/run")
+async def owner_trigger_backtest(
+    symbols: str = Query(default="BTCUSDT,ETHUSDT,SOLUSDT"),
+    interval: Literal["1h", "4h"] = Query(default="4h"),
+    days: int = Query(default=180, ge=30, le=365),
+    discover: bool = Query(default=True),
+    promote: bool = Query(default=False),
+    _owner: AuthenticatedUser = Depends(require_owner),
+) -> dict[str, Any]:
+    """Launch a single RAM-safe background walk-forward backtest (max 5 coins)."""
+    global _BACKTEST_RUNNING
+    import asyncio
+    from app.engine.backtester import run_batch_backtest
+
+    if _BACKTEST_RUNNING:
+        raise HTTPException(status_code=409, detail="Backtest already running.")
+    sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip() and s.strip().isalnum()][:5]
+    if not sym_list:
+        raise HTTPException(status_code=400, detail="Provide valid symbols.")
+
+    async def _job() -> None:
+        global _BACKTEST_RUNNING
+        _BACKTEST_RUNNING = True
+        try:
+            await run_batch_backtest(sym_list, interval=interval, days=days, discover=discover, promote_shadow=promote)
+        finally:
+            _BACKTEST_RUNNING = False
+
+    asyncio.create_task(_job())
+    return {"status": "started", "symbols": sym_list, "days": days, "promote": promote}
+
+
+@router.get("/research/diagnostics")
+def owner_research_diagnostics(
+    account_id: Literal["A", "B"] = Query(default="A"),
+    _owner: AuthenticatedUser = Depends(require_owner),
+) -> dict[str, Any]:
+    """Owner-only multi-dimensional trade & backtest diagnostics (404 to Viewers)."""
+    from app.agents.researcher import run_deep_diagnostics
+    with get_connection(get_settings().db_file, ensure_wal=False) as conn:
+        return run_deep_diagnostics(conn, account_id=account_id, create_proposals=False)
+
+@router.get("/research/blocklist")
+def owner_get_blocklist(_owner: AuthenticatedUser = Depends(require_owner)) -> dict[str, Any]:
+    """Owner-only blocklist, auto-block toggle & latest AI daily report."""
+    import json as _j
+    from app.agents.researcher import get_blocklist
+    with get_connection(get_settings().db_file, ensure_wal=False) as conn:
+        bl = get_blocklist(conn)
+        row = conn.execute("SELECT value FROM settings WHERE key = 'ai_daily_report' LIMIT 1;").fetchone()
+        rep = None
+        if row and row["value"]:
+            try:
+                rep = _j.loads(row["value"])
+            except ValueError:
+                rep = None
+    return {**bl, "ai_daily_report": rep}
+
+
+@router.post("/research/blocklist")
+def owner_update_blocklist(
+    kind: Literal["symbol", "pkt_hour", "auto_block"] = Query(...),
+    value: str = Query(default=""),
+    block: bool = Query(default=True),
+    _owner: AuthenticatedUser = Depends(require_owner),
+) -> dict[str, Any]:
+    """Owner-only 1-click Block / Unblock coin, PKT hour, or toggle auto-block."""
+    from app.agents.researcher import set_auto_block, set_block_item
+    with transaction(get_settings().db_file) as conn:
+        if kind == "auto_block":
+            return set_auto_block(conn, block)
+        if not value.strip():
+            raise HTTPException(status_code=400, detail="Value is required.")
+        return set_block_item(conn, kind, value, block=block)

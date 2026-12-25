@@ -23,6 +23,7 @@ from typing import Any
 
 from app.agents.company import (
     process_signal_pipeline,
+    run_ai_agent_briefs,
     run_daily_strategy_board,
     run_hourly_oversight,
     run_trade_management_step,
@@ -32,6 +33,7 @@ from app.core.database import get_connection, transaction, utc_now_iso
 from app.core.backup import create_backup
 from app.core.push import dispatch_pending_notifications
 from app.engine.indicators import atr, drop_unclosed_candles
+from app.engine.intel import MarketIntelService, compute_btc_gate, save_intel_snapshot
 from app.engine.market_data import MarketDataService, read_usd_pkr_rate_from_db
 from app.engine.reports import generate_midnight_reports, get_tz
 from app.engine.shadow_engine import (
@@ -107,6 +109,7 @@ class AutonomousScheduler:
         self._last_snapshot_mono = 0.0
         self._last_scan_at: str | None = None
         self._atr_map: dict[str, float] = {}
+        self._intel = MarketIntelService()
 
     def _cfg(self) -> Settings:
         return self._settings_override if self._settings_override is not None else get_settings()
@@ -119,6 +122,7 @@ class AutonomousScheduler:
         return {
             "scheduler_running": self.is_running,
             "last_scan_at": self._last_scan_at,
+            "intel": self._intel.get_status(),
         }
 
     def start(self) -> None:
@@ -232,10 +236,10 @@ class AutonomousScheduler:
             ev_s = []
             with transaction(self._cfg().db_file) as conn:
                 ev_a = run_trade_management_step(
-                    conn, "A", live_prices, atr_map=self._atr_map, record_snapshot=record_snap
+                    conn, "A", live_prices, atr_map=self._atr_map, funding_map=(self._intel.get_funding_map() if self._cfg().enable_live_feeds else None), record_snapshot=record_snap
                 )
                 ev_b = run_trade_management_step(
-                    conn, "B", live_prices, atr_map=self._atr_map, record_snapshot=record_snap
+                    conn, "B", live_prices, atr_map=self._atr_map, funding_map=(self._intel.get_funding_map() if self._cfg().enable_live_feeds else None), record_snapshot=record_snap
                 )
                 ev_s = manage_shadow_trades(conn, live_prices)
                 self._emit_trade_events_notifications(conn, ev_a + ev_b)
@@ -244,8 +248,10 @@ class AutonomousScheduler:
 
         return await asyncio.to_thread(_work)
 
-    async def run_scan_cycle(self, *, symbols: list[str] | None = None, inter_delay: float = SCAN_INTER_COIN_DELAY_SECONDS) -> dict[str, Any]:
-        """Scan one polite batch of eligible coins across promoted + testing strategies."""
+    async def run_scan_cycle(
+        self, *, symbols: list[str] | None = None, inter_delay: float = SCAN_INTER_COIN_DELAY_SECONDS
+    ) -> dict[str, Any]:
+        """Scan eligible coins with BTC Leader Gate + lazy derivatives intel fetch."""
         batch = symbols if symbols is not None else await asyncio.to_thread(self._pick_scan_symbols)
         if not batch:
             return {"scanned": 0, "signals": 0, "opened_a": 0, "opened_b": 0, "opened_shadow": 0}
@@ -257,23 +263,35 @@ class AutonomousScheduler:
                 "SELECT id, name, technique_name, params_json FROM shadow_strategies WHERE status = 'TESTING';"
             ).fetchall()
 
-        testing_strats: list[dict[str, Any]] = []
         import json as _json
-
+        testing_strats: list[dict[str, Any]] = []
         for r in testing_rows:
             try:
                 p = _json.loads(r["params_json"]) if r["params_json"] else {}
             except ValueError:
                 p = {}
-            testing_strats.append(
-                {"id": int(r["id"]), "name": str(r["name"]), "technique_name": str(r["technique_name"]), "params": p}
-            )
+            testing_strats.append({"id": int(r["id"]), "name": str(r["name"]), "technique_name": str(r["technique_name"]), "params": p})
+
+        # Global funding + Fear & Greed (1 call / 5m) & BTC Leader Gate (1 call / scan)
+        btc_gate = None
+        b15 = None
+        if cfg.enable_live_feeds:
+            try:
+                await self._intel.refresh_global()
+            except Exception as exc:
+                logger.debug("Intel global refresh skipped: %s", exc)
+            try:
+                b15 = await self._market.fetch_klines("BTCUSDT", "15m", limit=20)
+                b1h = await self._market.fetch_klines("BTCUSDT", "1h", limit=60)
+                btc_gate = compute_btc_gate(b15, b1h)
+                self._intel.set_btc_gate(btc_gate)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.debug("BTC gate skipped: %s", exc)
 
         quotes = self._market.get_live_quotes(batch)
-        signals_found = 0
-        opened_a = 0
-        opened_b = 0
-        opened_shadow = 0
+        signals_found = opened_a = opened_b = opened_shadow = 0
 
         for sym in batch:
             try:
@@ -285,7 +303,6 @@ class AutonomousScheduler:
             except Exception as exc:
                 logger.debug("Kline fetch skipped for %s: %s", sym, exc)
                 continue
-
             if not c15 or not c1h or not c4h:
                 continue
 
@@ -296,50 +313,54 @@ class AutonomousScheduler:
             q = quotes.get(sym, {})
             market_price = float(q["last_price"]) if q.get("last_price") else float(c15[-1]["close"])
 
+            # Lazy deep intel: fetch OI/whale/retail/taker/depth ONLY if candle setup triggers
+            intel_data = None
+            if cfg.enable_live_feeds:
+                pre_sig = evaluate_symbol(sym, c15, c1h, c4h, strategies=promoted_strats or None, btc_candles_15m=b15)
+                _needs_intel = any(str(s.get('params',{}).get('base_strategy', s.get('name',''))) in ('funding_mean_reversion_v1','oi_divergence_continuation_v1') for s in (promoted_strats or []))
+                if pre_sig is not None or _needs_intel:
+                    try:
+                        intel_data = await self._intel.fetch_symbol_intel(sym)
+                        intel_data["fear_greed"] = self._intel.get_fear_greed()
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        logger.debug("Symbol intel skipped for %s: %s", sym, exc)
+
             def _apply_for_symbol() -> tuple[int, int, int, int]:
                 s_cnt = oa = ob = os_ = 0
                 with transaction(cfg.db_file) as conn:
+                    if intel_data is not None:
+                        try:
+                            save_intel_snapshot(conn, intel_data)
+                        except Exception:
+                            pass
                     res = process_signal_pipeline(
-                        conn,
-                        symbol=sym,
-                        candles_15m=c15,
-                        candles_1h=c1h,
-                        candles_4h=c4h,
-                        market_price=market_price,
-                        strategies=promoted_strats or None,
-                        tz_name=cfg.timezone,
+                        conn, symbol=sym, candles_15m=c15, candles_1h=c1h, candles_4h=c4h,
+                        market_price=market_price, strategies=promoted_strats or None,
+                        btc_gate=btc_gate, intel=intel_data, btc_candles_15m=b15, fear_greed=self._intel.get_fear_greed(), tz_name=cfg.timezone,
                     )
                     sig = res.get("signal")
                     if sig is not None:
                         s_cnt = 1
                         _insert_notification(
-                            conn,
-                            account_id="A",
-                            audience="ALL",
-                            ntype="signal_created",
+                            conn, account_id="A", audience="ALL", ntype="signal_created",
                             title=f"Signal Created: {sym} {sig['side']} ({sig['tier']})",
                             body=f"Score {sig['score']}/100 · Entry {market_price:.6g} · SL {sig['stop_loss']:.6g}",
                             sentiment="INFO",
                         )
-                        res_a = res.get("A")
-                        res_b = res.get("B")
+                        res_a, res_b = res.get("A"), res.get("B")
                         if isinstance(res_a, dict) and res_a.get("opened"):
                             oa = 1
                             _insert_notification(
-                                conn,
-                                account_id="A",
-                                audience="ALL",
-                                ntype="trade_opened",
+                                conn, account_id="A", audience="ALL", ntype="trade_opened",
                                 title=f"[A] Trade Opened: {sym} {sig['side']}",
                                 body=f"Score {sig['score']} ({sig['tier']}) | Entry {market_price:.6g} | SL {sig['stop_loss']:.6g}",
                                 sentiment="INFO",
                             )
                         elif isinstance(res_a, dict) and res_a.get("reason"):
                             _insert_notification(
-                                conn,
-                                account_id="A",
-                                audience="OWNER",
-                                ntype="signal_dismissed",
+                                conn, account_id="A", audience="OWNER", ntype="signal_dismissed",
                                 title=f"[A] Signal Dismissed: {sym}",
                                 body=f"Veto reason: {res_a.get('reason')}",
                                 sentiment="INFO",
@@ -347,52 +368,40 @@ class AutonomousScheduler:
                         if isinstance(res_b, dict) and res_b.get("opened"):
                             ob = 1
                             _insert_notification(
-                                conn,
-                                account_id="B",
-                                audience="ALL",
-                                ntype="trade_opened",
+                                conn, account_id="B", audience="ALL", ntype="trade_opened",
                                 title=f"[B] STRONG Trade Opened: {sym} {sig['side']}",
                                 body=f"Score {sig['score']} | Entry {market_price:.6g} | SL {sig['stop_loss']:.6g}",
                                 sentiment="INFO",
                             )
-
-                    # Evaluate isolated Shadow Arena candidates (never touches A or B!)
+                        dispatch_pending_notifications(conn)
                     for ts in testing_strats:
-                        s_sig = evaluate_symbol(sym, c15, c1h, c4h, strategies=[ts])
-                        if s_sig is not None:
-                            sr = open_shadow_trade(conn, ts["id"], s_sig, market_price=market_price)
-                            if sr.get("opened"):
-                                os_ += 1
-                return s_cnt, oa, ob, os_
+                        s_sig = evaluate_symbol(sym, c15, c1h, c4h, strategies=[ts], btc_gate=btc_gate)
+                        if s_sig is not None and open_shadow_trade(conn, ts["id"], s_sig, market_price=market_price).get("opened"):
+                            os_ += 1
+                    return s_cnt, oa, ob, os_
 
             sc, oa, ob, os_ = await asyncio.to_thread(_apply_for_symbol)
-            signals_found += sc
-            opened_a += oa
-            opened_b += ob
-            opened_shadow += os_
-
+            signals_found += sc; opened_a += oa; opened_b += ob; opened_shadow += os_
             if inter_delay > 0:
                 await asyncio.sleep(inter_delay)
 
         self._last_scan_at = utc_now_iso()
         gc.collect()
-        return {
-            "scanned": len(batch),
-            "signals": signals_found,
-            "opened_a": opened_a,
-            "opened_b": opened_b,
-            "opened_shadow": opened_shadow,
-        }
+        return {"scanned": len(batch), "signals": signals_found, "opened_a": opened_a, "opened_b": opened_b, "opened_shadow": opened_shadow}
 
     async def run_hourly_cycle(self) -> dict[str, Any]:
         """Run Shadow auto-promotion check + Meta-Supervisor / Auditor / Issues sweep."""
         cfg = self._cfg()
         ws_ok = bool(self._market.get_status().get("ws_connected", False))
 
+        _need_ai: dict[str, int] = {}
+
         def _work() -> dict[str, Any]:
             with transaction(cfg.db_file) as conn:
                 promo = evaluate_shadow_promotions(conn)
                 ov = run_hourly_oversight(conn, ws_connected=ws_ok)
+                _need_ai["aud"] = int(ov.get("trades_audited", 0))
+                _need_ai["tkt"] = len(ov.get("new_tickets") or [])
                 if promo["promoted"] or promo["archived"]:
                     _insert_notification(
                         conn,
@@ -415,7 +424,19 @@ class AutonomousScheduler:
                     )
                 return {"promotions": promo, "oversight": ov}
 
-        return await asyncio.to_thread(_work)
+        res = await asyncio.to_thread(_work)
+        if cfg.enable_live_feeds and (_need_ai.get('aud', 0) > 0 or _need_ai.get('tkt', 0) > 0):
+            try:
+                from app.agents.researcher import run_deep_diagnostics
+                with transaction(cfg.db_file) as _c:
+                    _dg = run_deep_diagnostics(_c, account_id='A', create_proposals=False)
+                    await run_ai_agent_briefs(
+                        _c, FreeLLMRouter(settings=cfg), diag=_dg,
+                        audited_count=_need_ai.get('aud', 0), new_tickets=_need_ai.get('tkt', 0),
+                    )
+            except Exception as _exc:
+                logger.debug('Hourly AI brief skipped: %s', _exc)
+        return res
 
     async def maybe_run_midnight_pk_job(self, *, now_dt: datetime | None = None) -> dict[str, Any] | None:
         """Run daily loss reset + Midnight 12:00 AM PKT report + AI Strategy Board once per PKT date."""

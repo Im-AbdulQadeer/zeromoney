@@ -24,7 +24,7 @@ def test_health_returns_200_and_expected_payload(monkeypatch, tmp_path: Path) ->
             assert response.status_code == 200
             assert response.json() == {
                 "status": "ok",
-                "version": "v2-step21",
+                "version": "v2-step28",
                 "mode": "paper",
                 "db": "ok",
                 "ws_connected": False,

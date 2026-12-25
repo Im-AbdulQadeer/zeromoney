@@ -19,10 +19,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.core.database import utc_now_iso
+from app.agents.researcher import get_blocklist, run_deep_diagnostics
+from app.engine.intel import prune_old_intel_history
 from app.engine.knowledge_vault import is_pattern_approved_for_b, record_account_a_closed_trade
 from app.engine.risk_engine import evaluate_order_risk
 from app.engine.shadow_engine import register_shadow_strategy
-from app.engine.signal_engine import evaluate_symbol, persist_signal
+from app.engine.signal_engine import evaluate_symbol, evaluate_symbol_with_reason, persist_signal
 from app.engine.time_machine import run_time_machine
 from app.engine.trade_manager import manage_open_trades, open_paper_trade
 from app.llm.router import FreeLLMRouter
@@ -266,6 +268,14 @@ def _safe_candidate_variant(day_tag: str, seed_int: int) -> tuple[str, str, dict
             ("mtf_ema_pullback_v1", "EMA Pullback Variant"),
             ("donchian_breakout_v1", "Donchian Breakout Variant"),
             ("bb_squeeze_momentum_v1", "BB Squeeze Variant"),
+            ("liquidity_sweep_reclaim_v1", "Liquidity Sweep Variant"),
+            ("funding_mean_reversion_v1", "Funding Fade Variant"),
+            ("oi_divergence_continuation_v1", "OI Expansion Variant"),
+            ("btc_relative_strength_v1", "BTC Relative Strength Variant"),
+            ("ema200_trend_pullback_v1", "EMA200 Strict Pullback"),
+            ("rsi_bb_mean_reversion_v1", "RSI+BB Mean Reversion"),
+            ("donchian_4h_turtle_v1", "4H Turtle Breakout"),
+            ("macd_trend_continuation_v1", "MACD Flip + EMA200"),
         ]
     )
     base, label = family
@@ -316,7 +326,8 @@ def create_daily_shadow_candidate(conn: sqlite3.Connection, *, now_dt: datetime 
     day_tag = now.strftime("%Y%m%d")
     seed_int = int(now.strftime("%Y%m%d%H"))
     name, tech, params = _safe_candidate_variant(day_tag, seed_int)
-    sid = register_shadow_strategy(conn, name=name, technique_name=tech, params=params)
+    mode = "MAKER" if (seed_int % 2 == 0) else "TAKER"
+    sid = register_shadow_strategy(conn, name=name, technique_name=tech, params=params, exec_mode=mode)
     _record_run(conn, "Strategies Maker", "OK", f"Submitted Shadow candidate {name} (id={sid}).")
     _record_run(conn, "Techniques Maker", "OK", f"Configured SL/TP/BE params for {name}.")
     _record_message(conn, "Strategies Maker", "CEO", "CANDIDATE", f"New Shadow candidate {name} queued for live testing.")
@@ -329,6 +340,7 @@ def run_trade_management_step(
     live_prices: dict[str, float],
     *,
     atr_map: dict[str, float] | None = None,
+    funding_map: dict[str, float] | None = None,
     record_snapshot: bool = False,
     now_dt: datetime | None = None,
 ) -> list[dict[str, Any]]:
@@ -338,6 +350,7 @@ def run_trade_management_step(
         account_id,
         live_prices,
         atr_map=atr_map,
+        funding_map=funding_map,
         record_snapshot=record_snapshot,
         now_dt=now_dt,
     )
@@ -367,78 +380,90 @@ def process_signal_pipeline(
     candles_4h: list[dict[str, Any]],
     market_price: float,
     strategies: list[dict[str, Any]] | tuple[dict[str, Any], ...] | None = None,
+    btc_gate: dict[str, Any] | None = None,
+    intel: dict[str, Any] | None = None,
+    btc_candles_15m: list[dict[str, Any]] | None = None,
+    fear_greed: int | None = None,
     now_dt: datetime | None = None,
     tz_name: str = "Asia/Karachi",
 ) -> dict[str, Any]:
-    """Run full sequential signal -> Time Machine -> Vault -> Finance -> CRO -> Open pipeline."""
+    """Signal -> BTC Gate -> Intel -> Strategy-Matched Time Machine -> Vault -> Finance -> CRO -> Open."""
     now = datetime.now(timezone.utc) if now_dt is None else now_dt
     now_ms = int(now.timestamp() * 1000)
+    _bl = get_blocklist(conn)
+    _pkt_h = f"{(now + timedelta(hours=5)).hour:02d}:00"
+    if symbol.upper().strip() in _bl["blocked_symbols"]:
+        _record_message(conn, "CRO", "Signal Maker", "VETO", f"{symbol} blocked by Owner blocklist.")
+        return {"symbol": symbol, "signal": None, "veto_reason": "blocked_symbol", "A": "blocked_symbol", "B": "blocked_symbol"}
+    if _pkt_h in _bl["blocked_pkt_hours"]:
+        _record_message(conn, "CRO", "Signal Maker", "VETO", f"{symbol} skipped during blocked PKT hour {_pkt_h}.")
+        return {"symbol": symbol, "signal": None, "veto_reason": f"blocked_pkt_hour:{_pkt_h}", "A": "blocked_pkt_hour", "B": "blocked_pkt_hour"}
 
-    # 1) Signal Maker + Analyst (evaluates closed MTF candles with Regime/Chop filter)
-    sig = evaluate_symbol(
-        symbol,
-        candles_15m,
-        candles_1h,
-        candles_4h,
-        strategies=strategies,
-        now_ms=now_ms,
+    sig, veto = evaluate_symbol_with_reason(
+        symbol, candles_15m, candles_1h, candles_4h,
+        strategies=strategies, now_ms=now_ms, btc_gate=btc_gate, intel=intel, btc_candles_15m=btc_candles_15m,
     )
     if sig is None:
-        return {"symbol": symbol, "signal": None, "A": "no_signal", "B": "no_signal"}
+        if veto:
+            src = "Market Analyst" if veto.startswith("btc_gate:") else "Algorithm Reader"
+            _record_message(conn, src, "Signal Maker", "VETO", f"{symbol} blocked: {veto}")
+            _record_run(conn, src, "VETO", f"{symbol} blocked ({veto}).")
+        return {"symbol": symbol, "signal": None, "veto_reason": veto, "A": "no_signal", "B": "no_signal"}
 
+    itags = sig["score_breakdown"].get("intel_tags") or []
+    idelta = sig["score_breakdown"].get("intel_delta", 0)
     _record_run(conn, "Analyst Agent", "OK", f"{symbol} aligned ({sig['regime']}).")
-    _record_run(conn, "Algorithm Reader", "OK", f"{symbol} vol_ratio={sig['score_breakdown'].get('volume_ratio')}.")
-    _record_run(conn, "Signal Maker", "OK", f"{symbol} {sig['side']} {sig['tier']} score={sig['score']}.")
+    _record_run(conn, "Algorithm Reader", "OK", f"{symbol} vol={sig['score_breakdown'].get('volume_ratio')} intel={idelta:+d} {','.join(itags) or 'none'}")
+    _record_run(conn, "Signal Maker", "OK", f"{symbol} {sig['side']} ({sig['tier']}) score={sig['score']}.")
 
-    # 2) Time Machine historical replay pre-check
-    tm = run_time_machine(candles_1h, side=str(sig["side"]), now_ms=now_ms)
-    if not tm["passed"]:
-        _record_message(conn, "CRO", "Signal Maker", "VETO", f"{symbol} rejected by Time Machine: {tm['reason']}.")
-        return {"symbol": symbol, "signal": sig, "time_machine": tm, "A": f"tm_veto:{tm['reason']}", "B": f"tm_veto:{tm['reason']}"}
+    sname = str(sig.get("strategy_name", ""))
+    sparams = sig.get("params") if isinstance(sig.get("params"), dict) else None
+    _is4h = ("_4h_" in sname.lower() or "@4h" in sname.lower() or str((sparams or {}).get("interval", "")).lower() == "4h" or "turtle" in sname.lower())
+    _tm_bars = candles_4h if (_is4h and len(candles_4h) >= 80) else candles_1h
+    tm_a = run_time_machine(_tm_bars, side=str(sig["side"]), strategy_name=sname, params=sparams, strict_min_samples=False, max_hold_bars=18, now_ms=now_ms)
+    if not tm_a["passed"]:
+        _record_message(conn, "CRO", "Signal Maker", "VETO", f"{symbol} rejected by Time Machine: {tm_a['reason']}")
+        return {"symbol": symbol, "signal": sig, "time_machine": tm_a, "A": f"tm_veto:{tm_a['reason']}", "B": f"tm_veto:{tm_a['reason']}"}
 
-    # 3) Account A (1,000 USDT): accepts STRONG & PRACTICE
-    outcomes: dict[str, Any] = {"symbol": symbol, "signal": sig, "time_machine": tm}
-    sig_id_a = persist_signal(conn, "A", sig, time_machine=tm)
-    fin_a = evaluate_order_risk(conn, "A", sig, entry_price=market_price, vault_approved=False, now_dt=now)
+    outcomes: dict[str, Any] = {"symbol": symbol, "signal": sig, "time_machine": tm_a}
+    sig_id_a = persist_signal(conn, "A", sig, time_machine=tm_a)
+    em = str(sig.get("exec_mode") or "TAKER").upper()
+    fin_a = evaluate_order_risk(conn, "A", sig, entry_price=market_price, vault_approved=False, exec_mode=em, fear_greed=fear_greed, now_dt=now)
     if fin_a["approved"]:
-        _record_run(conn, "Finance Agent", "OK", f"A {symbol} qty={fin_a['qty']} risk=${fin_a['risk_usd']}.")
-        res_a = open_paper_trade(conn, "A", sig, market_price=market_price, signal_id=sig_id_a, now_dt=now, tz_name=tz_name)
+        _record_run(conn, "Finance Agent", "OK", f"[A] {symbol} qty={fin_a['qty']} risk=${fin_a['risk_usd']}")
+        res_a = open_paper_trade(conn, "A", sig, market_price=market_price, signal_id=sig_id_a, exec_mode=em, fear_greed=fear_greed, now_dt=now, tz_name=tz_name)
         outcomes["A"] = res_a
         if res_a["opened"]:
-            _record_run(conn, "Trade Opener", "OK", f"A opened {symbol} {sig['side']} id={res_a['trade_id']}.")
+            _record_run(conn, "Trade Opener", "OK", f"[A] opened {symbol} {sig['side']} id={res_a['trade_id']}.")
     else:
         conn.execute("UPDATE signals SET status = 'REJECTED' WHERE id = ?;", (sig_id_a,))
-        _record_run(conn, "CRO", "VETO", f"A {symbol} vetoed: {fin_a['reason']}.")
+        _record_message(conn, "CRO", "Trade Opener", "VETO", f"[A] {symbol} vetoed: {fin_a['reason']}")
         outcomes["A"] = {"opened": False, "reason": fin_a["reason"]}
 
-    # 4) Account B (10 USDT): STRONG + Knowledge Vault approved ONLY
     if sig["tier"] != "STRONG":
         outcomes["B"] = {"opened": False, "reason": "tier_practice_skipped"}
     else:
-        vault_ok, vault_reason = is_pattern_approved_for_b(
-            conn,
-            symbol=symbol,
-            regime=str(sig["regime"]),
-            strategy_name=str(sig["strategy_name"]),
-        )
-        if not vault_ok:
-            _record_message(conn, "CRO", "Trade Opener", "VETO", f"B {symbol} blocked by Vault: {vault_reason}.")
-            outcomes["B"] = {"opened": False, "reason": vault_reason}
+        v_ok, v_reason = is_pattern_approved_for_b(conn, symbol=symbol, regime=str(sig["regime"]), strategy_name=sname)
+        if not v_ok:
+            _record_message(conn, "CRO", "Trade Opener", "VETO", f"[B] {symbol} blocked by Vault: {v_reason}")
+            outcomes["B"] = {"opened": False, "reason": v_reason}
         else:
-            sig_id_b = persist_signal(conn, "B", sig, time_machine=tm)
-            fin_b = evaluate_order_risk(conn, "B", sig, entry_price=market_price, vault_approved=True, now_dt=now)
-            if fin_b["approved"]:
-                res_b = open_paper_trade(
-                    conn, "B", sig, market_price=market_price, signal_id=sig_id_b, vault_approved=True, now_dt=now, tz_name=tz_name
-                )
-                outcomes["B"] = res_b
-                if res_b["opened"]:
-                    _record_run(conn, "Trade Opener", "OK", f"B opened {symbol} {sig['side']} id={res_b['trade_id']}.")
+            tm_b = run_time_machine(_tm_bars, side=str(sig["side"]), strategy_name=sname, params=sparams, strict_min_samples=True, max_hold_bars=18, now_ms=now_ms)
+            if not tm_b["passed"]:
+                _record_message(conn, "CRO", "Trade Opener", "VETO", f"[B] {symbol} TM strict veto: {tm_b['reason']}")
+                outcomes["B"] = {"opened": False, "reason": f"tm_veto:{tm_b['reason']}"}
             else:
-                conn.execute("UPDATE signals SET status = 'REJECTED' WHERE id = ?;", (sig_id_b,))
-                _record_run(conn, "CRO", "VETO", f"B {symbol} vetoed: {fin_b['reason']}.")
-                outcomes["B"] = {"opened": False, "reason": fin_b["reason"]}
-
+                sig_id_b = persist_signal(conn, "B", sig, time_machine=tm_b)
+                fin_b = evaluate_order_risk(conn, "B", sig, entry_price=market_price, vault_approved=True, exec_mode=em, now_dt=now)
+                if fin_b["approved"]:
+                    res_b = open_paper_trade(conn, "B", sig, market_price=market_price, signal_id=sig_id_b, vault_approved=True, exec_mode=em, now_dt=now, tz_name=tz_name)
+                    outcomes["B"] = res_b
+                    if res_b["opened"]:
+                        _record_run(conn, "Trade Opener", "OK", f"[B] opened {symbol} {sig['side']} id={res_b['trade_id']}.")
+                else:
+                    conn.execute("UPDATE signals SET status = 'REJECTED' WHERE id = ?;", (sig_id_b,))
+                    _record_message(conn, "CRO", "Trade Opener", "VETO", f"[B] {symbol} vetoed: {fin_b['reason']}")
+                    outcomes["B"] = {"opened": False, "reason": fin_b["reason"]}
     return outcomes
 
 
@@ -502,10 +527,13 @@ def run_hourly_oversight(
         _record_run(conn, "Issues Researcher", "WARN", "Opened WS disconnect ticket.")
         _record_run(conn, "Solution Maker", "OK", "Drafted pending reconnect check proposal.")
     else:
-        _record_run(conn, "Issues Researcher", "OK", "System healthy; no issues found.")
+        diag = run_deep_diagnostics(conn, account_id="A", create_proposals=True)
+        _record_run(conn, "Research Agent", "OK", f"Analyzed {diag['overall']['trades']} closed trade(s); fee_drag={diag['overall']['fee_drag_pct']}%.")
+        _record_run(conn, "Issues Researcher", "OK" if diag["proposals_created"] == 0 else "WARN", f"System checked; {diag['proposals_created']} new quant proposal(s).")
 
     # 4) Issues Fixer applies ONLY safe hygiene (NEVER modifies risk limits!)
     pruned = prune_old_agent_logs(conn, keep_days=LOG_RETENTION_DAYS)
+    intel_pruned = prune_old_intel_history(conn)
     _record_run(
         conn,
         "Issues Fixer",
@@ -520,6 +548,7 @@ def run_hourly_oversight(
         "new_tickets": new_tickets,
         "new_proposals": new_proposals,
         "logs_pruned": pruned,
+        "intel_pruned": intel_pruned,
     }
 
 
@@ -551,12 +580,13 @@ async def run_daily_strategy_board(
             "note": f"Account A PF={perf_a.get('profit_factor', 0.0)}, Account B open={perf_b.get('open_trades', 0)}.",
         }
 
+    if conn.in_transaction: conn.commit()
     ceo_res = await llm_router.complete_json(
         task="ceo_daily_posture",
         system_prompt="You are CEO of a disciplined paper-trading AI company. Reply ONLY valid JSON with keys: posture (DEFENSIVE|BALANCED|OPPORTUNISTIC), focus, note.",
-        user_prompt=f"Account A ROI={perf_a.get('roi_pct')}% PF={perf_a.get('profit_factor')} W/L={perf_a.get('wins')}/{perf_a.get('losses')}.",
+        user_prompt=f"Live paper Account A (recent trades only, NOT 365d backtest): ROI={perf_a.get('roi_pct')}% PF={perf_a.get('profit_factor')} W/L={perf_a.get('wins')}/{perf_a.get('losses')} closed={perf_a.get('closed_trades')}.",
         fallback_fn=_fallback,
-        max_tokens=200,
+        max_tokens=600,
     )
     posture = ceo_res["data"]
     conn.execute(
@@ -571,6 +601,7 @@ async def run_daily_strategy_board(
     _record_run(conn, "COO", "OK", "Daily board cycle completed sequentially.")
     _record_run(conn, "Plan Agent", "OK", f"Published daily plan ({posture.get('posture')}).")
 
+    ai_briefs = await run_ai_agent_briefs(conn, llm_router, diag=run_deep_diagnostics(conn, account_id="A", create_proposals=False), shadow_cand=cand, include_daily=True)
     return {
         "perf_a": perf_a,
         "perf_b": perf_b,
@@ -578,6 +609,7 @@ async def run_daily_strategy_board(
         "shadow_candidate": cand,
         "ceo_plan": posture,
         "llm_provider": ceo_res["provider"],
+        "ai_briefs": ai_briefs,
     }
 
 
@@ -627,3 +659,98 @@ def get_company_overview(conn: sqlite3.Connection) -> dict[str, Any]:
         "open_issues": open_issues,
         "pending_fixes": pending_fixes,
     }
+
+
+async def run_ai_agent_briefs(
+    conn: sqlite3.Connection,
+    llm_router: FreeLLMRouter,
+    *,
+    diag: dict[str, Any] | None = None,
+    audited_count: int = 0,
+    proposals_created: int = 0,
+    new_tickets: int = 0,
+    shadow_cand: dict[str, Any] | None = None,
+    include_daily: bool = False,
+) -> dict[str, Any]:
+    """Run real free-LLM reasoning across 5 hybrid agents (strictly paced inside 80/day cap)."""
+    results: dict[str, Any] = {}
+    ov = (diag or {}).get("overall") or {}
+    alerts = (diag or {}).get("alerts") or {}
+    now_iso = utc_now_iso()
+
+    def _save_kv(k: str, v: dict[str, Any]) -> None:
+        conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at;",
+            (k, json.dumps(v), now_iso),
+        )
+
+    # 1) Internal Auditor (only when trades were audited or daily)
+    if audited_count > 0 or include_daily:
+        if conn.in_transaction: conn.commit()
+        ar = await llm_router.complete_json(
+            task="internal_auditor",
+            system_prompt="You are Internal Auditor for a paper-trading desk. Reply ONLY valid JSON with keys: grade (A|B|C|D), finding, action.",
+            user_prompt=f"Audited={audited_count} recent trades. Overall closed={ov.get('trades',0)} WR={ov.get('win_rate',0)} PF={ov.get('profit_factor',0)} fee_drag={ov.get('fee_drag_pct',0)}%.",
+            fallback_fn=lambda: {"grade": "B", "finding": f"Closed={ov.get('trades',0)} fee_drag={ov.get('fee_drag_pct',0)}%.", "action": "Enforce SL, MAKER fees, and journal review."},
+            max_tokens=600,
+        )
+        _record_run(conn, "Internal Auditor", "OK", f"Grade={ar['data'].get('grade')} via {ar['provider']}: {str(ar['data'].get('finding',''))[:180]}")
+        results["Internal Auditor"] = ar["provider"]
+
+    # 2) Research Agent (daily or when alerts trigger)
+    if include_daily or proposals_created > 0:
+        if conn.in_transaction: conn.commit()
+        rr = await llm_router.complete_json(
+            task="research_agent",
+            system_prompt="You are Lead Quant Research Agent. Reply ONLY valid JSON with keys: hypothesis, risk_flag, next_test.",
+            user_prompt=f"Closed={ov.get('trades',0)} net={ov.get('net_pnl',0)} PF={ov.get('profit_factor',0)} toxic_coins={alerts.get('toxic_coins',[])} toxic_hours={alerts.get('toxic_hours',[])} sl_clusters={alerts.get('sl_clusters',[])}.",
+            fallback_fn=lambda: {"hypothesis": "Favor 4h MAKER setups with EMA200 alignment.", "risk_flag": str(alerts.get("toxic_coins") or "none"), "next_test": "Compare 48h vs 72h hold cap on 4h."},
+            max_tokens=600,
+        )
+        _record_run(conn, "Research Agent", "OK", f"via {rr['provider']}: {str(rr['data'].get('hypothesis',''))[:180]}")
+        _record_message(conn, "Research Agent", "CEO", "INSIGHT", str(rr["data"].get("hypothesis", ""))[:300])
+        results["Research Agent"] = rr["provider"]
+
+    # 3) Strategies Maker (daily)
+    if include_daily:
+        cname = (shadow_cand or {}).get("name", "shadow_batch")
+        if conn.in_transaction: conn.commit()
+        sr = await llm_router.complete_json(
+            task="strategies_maker",
+            system_prompt="You are Strategies Maker. Reply ONLY valid JSON with keys: focus_family, rationale, exec_mode.",
+            user_prompt=f"Latest candidate={cname}. Top backtests={str((diag or {}).get('top_backtests',[])[:3])[:400]}.",
+            fallback_fn=lambda: {"focus_family": "mtf_ema_pullback_v1@4h", "rationale": "Consistent 365d OOS edge with low DD.", "exec_mode": "MAKER"},
+            max_tokens=600,
+        )
+        _record_run(conn, "Strategies Maker", "OK", f"via {sr['provider']}: {sr['data'].get('focus_family')} ({sr['data'].get('exec_mode','MAKER')})")
+        results["Strategies Maker"] = sr["provider"]
+
+    # 4) Solution Maker (when tickets/proposals open or daily)
+    if include_daily or new_tickets > 0 or proposals_created > 0:
+        if conn.in_transaction: conn.commit()
+        sol = await llm_router.complete_json(
+            task="solution_maker",
+            system_prompt="You are Solution Maker for a risk-first trading system. Reply ONLY valid JSON with keys: priority_fix, safety_check.",
+            user_prompt=f"new_tickets={new_tickets} new_proposals={proposals_created} fee_drag={ov.get('fee_drag_pct',0)}% sl_clusters={alerts.get('sl_clusters',[])}.",
+            fallback_fn=lambda: {"priority_fix": "Review pending Owner proposals before enabling auto-block.", "safety_check": "Risk caps remain enforced deterministically."},
+            max_tokens=600,
+        )
+        _record_run(conn, "Solution Maker", "OK", f"via {sol['provider']}: {str(sol['data'].get('priority_fix',''))[:180]}")
+        results["Solution Maker"] = sol["provider"]
+
+    # 5) Report Maker (daily executive summary shown in Quant Lab)
+    if include_daily:
+        if conn.in_transaction: conn.commit()
+        rep = await llm_router.complete_json(
+            task="report_maker",
+            system_prompt="You are Report Maker writing a short Owner daily brief. Reply ONLY valid JSON with keys: headline, summary, tomorrow_watch.",
+            user_prompt=f"Account A closed={ov.get('trades',0)} WR={ov.get('win_rate',0)} PF={ov.get('profit_factor',0)} net={ov.get('net_pnl',0)} fee_drag={ov.get('fee_drag_pct',0)}% alerts={alerts}.",
+            fallback_fn=lambda: {"headline": "Daily Quant Brief", "summary": f"Closed={ov.get('trades',0)}, Net={ov.get('net_pnl',0)} USDT, Fee drag={ov.get('fee_drag_pct',0)}%.", "tomorrow_watch": "Monitor 4h MAKER fills and BTC Leader Gate."},
+            max_tokens=600,
+        )
+        _save_kv("ai_daily_report", {**rep["data"], "provider": rep["provider"], "updated_at": now_iso})
+        _record_run(conn, "Report Maker", "OK", f"Brief via {rep['provider']}: {str(rep['data'].get('headline',''))[:160]}")
+        results["Report Maker"] = rep["provider"]
+
+    return results

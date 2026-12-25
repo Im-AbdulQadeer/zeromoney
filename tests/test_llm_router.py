@@ -82,11 +82,12 @@ def test_failover_chain_and_deterministic_fallback(tmp_path: Path) -> None:
             system_prompt="Return JSON",
             user_prompt="Market trending, email owner@test.com",
             fallback_fn=lambda: {"posture": "DEFENSIVE"},
+            order=("groq", "gemini", "openrouter"),
         )
     )
     assert res["provider"] == "gemini"
     assert res["data"] == {"posture": "BALANCED"}
-    assert len(calls) == 2
+    assert len(calls) == 2 and "gemini-helium" in calls[1]
 
     # Health endpoint never exposes keys
     health = router.get_health()

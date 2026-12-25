@@ -47,13 +47,15 @@
             <div class="flex justify-between num text-[10.5px] mb-2"><span class="down" x-text="'SL ' + ZM.fmtPrice(t.stop_loss)"></span><span class="t-muted" x-text="'Entry ' + ZM.fmtPrice(t.entry_price)"></span><span class="up" x-text="'TP1 ' + ZM.fmtPrice(t.tp1)"></span></div>
             <div class="railbar" :style="'--dot:' + (t.total_pnl >= 0 ? 'var(--c-profit)' : 'var(--c-loss)')"><span class="entry" :style="'left:' + ZM.railPos(t).e + '%'"></span><span class="dot" :style="'left:' + ZM.railPos(t).p + '%'"></span></div>
           </div>
-          <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 relative" style="z-index:1">
-            <div class="tile"><span class="lbl">Entry</span><div class="v num text-[12px]" x-text="ZM.fmtPrice(t.entry_price)"></div></div>
-            <div class="tile"><span class="lbl">Live</span><div class="v num text-[12px]" x-text="ZM.fmtPrice(t.live_price)"></div></div>
-            <div class="tile"><span class="lbl">Stop loss</span><div class="v num text-[12px] down" x-text="ZM.fmtPrice(t.stop_loss)"></div></div>
-            <div class="tile"><span class="lbl">TP1 / TP2</span><div class="v num text-[12px] up" x-text="ZM.fmtPrice(t.tp1) + ' / ' + ZM.fmtPrice(t.tp2)"></div></div>
-            <div class="tile"><span class="lbl">Margin</span><div class="v num text-[12px]" x-text="'$' + ZM.fmtNum(t.margin, 1)"></div></div>
-            <div class="tile"><span class="lbl">Close timer</span><div class="v num text-[11px]" x-text="ZM.elapsedAgo(t.opened_at, $store.now.t) + ' / ' + ZM.countdown(t.expected_close_at, $store.now.t)"></div></div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 relative" style="z-index:1">
+            <div class="tile tile-roomy"><span class="lbl">Entry</span><div class="v num" x-text="ZM.fmtPrice(t.entry_price)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Live price</span><div class="v num" x-text="ZM.fmtPrice(t.live_price)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Margin</span><div class="v num" x-text="'$' + ZM.fmtNum(t.margin, 2)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Stop loss</span><div class="v num down" x-text="ZM.fmtPrice(t.stop_loss)"></div></div>
+            <div class="tile tile-roomy col-span-2"><span class="lbl">TP1 / TP2</span><div class="v num up" x-text="ZM.fmtPrice(t.tp1) + ' / ' + ZM.fmtPrice(t.tp2)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Opened ago</span><div class="v num" x-text="ZM.elapsedAgo(t.opened_at, $store.now.t)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Est. close in</span><div class="v num" title="AI estimate - the trade closes dynamically on market rules" x-text="ZM.countdown(t.expected_close_at, $store.now.t)"></div></div>
+            <div class="tile tile-roomy col-span-2 sm:col-span-1"><span class="lbl">Leverage</span><div class="v num" x-text="t.leverage + 'x'"></div></div>
           </div>
         </div>
       </template>
@@ -107,6 +109,7 @@
             <div class="num font-bold text-[14px] t-head" x-text="ownerDetail.trade.symbol + ' · ' + ownerDetail.trade.side + ' (Acc ' + ownerDetail.trade.account_id + ')'"></div>
             <div>Strategy: <strong class="gold" x-text="ownerDetail.trade.strategy_name || '—'"></strong></div>
             <div>Technique: <strong class="t-head" x-text="ownerDetail.trade.technique_name || '—'"></strong></div>
+            <div>Execution: <strong class="gold" x-text="(ownerDetail.signal && ownerDetail.signal.exec_mode) || ((ownerDetail.trade.strategy_name || '').includes('_maker') ? 'MAKER' : 'TAKER')"></strong></div>
             <div>Regime: <strong class="t-head" x-text="ownerDetail.trade.regime || '—'"></strong></div>
             <div>Auditor grade: <strong class="up" x-text="ownerDetail.trade.auditor_grade || 'PENDING'"></strong></div>
           </div>

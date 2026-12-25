@@ -88,7 +88,7 @@ STABLECOIN_ASSETS: frozenset[str] = frozenset(
 
 MIN_ONBOARD_AGE_MS = 30 * 86_400 * 1000
 MIN_VOLUME_24H_USDT = 20_000_000.0
-MAX_SAFE_24H_CHANGE_PCT = 35.0
+MAX_SAFE_24H_CHANGE_PCT = 20.0
 
 MEME_JUNK_ASSETS: frozenset[str] = frozenset(
     {

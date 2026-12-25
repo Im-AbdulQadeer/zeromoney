@@ -89,7 +89,7 @@ def test_account_b_strict_guards(tmp_path: Path) -> None:
 
         # Max 3 open trades on B
         for sym in ("SOLUSDT", "ETHUSDT", "BTCUSDT"):
-            ok = open_paper_trade(conn, "B", _sig(symbol=sym), market_price=100.0, vault_approved=True, now_dt=NOW, tz_name="UTC")
+            ok = open_paper_trade(conn, "B", _sig(symbol=sym, sl=95.0, tp1=107.5, tp2=112.5), market_price=100.0, vault_approved=True, now_dt=NOW, tz_name="UTC")
             assert ok["opened"] is True
             assert ok["risk_usd"] <= 0.37
 

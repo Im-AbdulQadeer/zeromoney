@@ -53,3 +53,8 @@ def page_owner_shadow(request: Request, user: AuthenticatedUser = Depends(_requi
 @router.get("/company", response_class=HTMLResponse)
 def page_owner_company(request: Request, user: AuthenticatedUser = Depends(_require_owner_concealed)):
     return templates.TemplateResponse(request, "owner/company.html", _ctx(request, user, "company"))
+
+
+@router.get("/quant", response_class=HTMLResponse)
+def page_owner_quant(request: Request, user: AuthenticatedUser = Depends(_require_owner_concealed)):
+    return templates.TemplateResponse(request, "owner/quant.html", _ctx(request, user, "quant"))

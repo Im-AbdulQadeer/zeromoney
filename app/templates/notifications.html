@@ -4,7 +4,7 @@
 {% block page_title %}Notifications{% endblock %}
 
 {% block content %}
-<div x-data="notifPage()" x-init="load()" class="stagger space-y-5">
+<div x-data="notifPage()" x-init="load(); loadPrefs()" class="stagger space-y-5">
   <section class="flex flex-wrap items-center justify-between gap-3">
     <div class="seg">
       <button type="button" class="seg-b" :class="acc === '' ? 'on on-gold' : ''" @click="acc=''; load()">All</button>
@@ -18,6 +18,51 @@
   </section>
 
   <div x-show="msg" x-cloak x-text="msg" class="text-[12px] px-4 py-2.5 rounded-2xl up" style="background:rgb(var(--c-profit)/.1);border:1px solid rgb(var(--c-profit)/.28)"></div>
+
+  {% macro prefrow(key, title, desc, icon, tone) %}
+  <div class="pref-row" :class="!prefs.enabled ? 'dim' : ''">
+    <div class="pref-ico {{ tone }}"><i data-lucide="{{ icon }}" class="w-4 h-4"></i></div>
+    <div class="min-w-0 flex-1">
+      <div class="font-semibold text-[13.5px] t-head">{{ title }}</div>
+      <div class="text-[11.5px] t-muted leading-snug">{{ desc }}</div>
+    </div>
+    <button type="button" role="switch" class="zsw" :class="prefs['{{ key }}'] ? 'on' : ''" :aria-checked="prefs['{{ key }}'] ? 'true' : 'false'" aria-label="{{ title }}" :disabled="!prefsLoaded || busy['{{ key }}']" @click="togglePref('{{ key }}', '{{ title }}')"></button>
+  </div>
+  {% endmacro %}
+
+  <!-- ===== Granular push preferences (Apple-glass) ===== -->
+  <section class="glass-panel p-5 md:p-7 space-y-5" aria-label="Notification preferences">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-2xl grid place-items-center" style="background:rgb(var(--c-gold)/.13);border:1px solid rgb(var(--c-gold)/.32)"><i data-lucide="sliders-horizontal" class="w-5 h-5 gold"></i></div>
+        <div><h2 class="h-title text-[17px] font-semibold">Push preferences</h2><div class="text-[11.5px] t-muted">Choose exactly which alerts reach your phone &amp; browser.</div></div>
+      </div>
+      <span class="chip num" :class="saveState === 'err' ? 'chip-down' : (saveState === 'saved' ? 'chip-up' : '')" x-text="saveState === 'saving' ? 'Saving…' : (saveState === 'saved' ? 'Saved ✓' : (saveState === 'err' ? 'Not saved' : 'Auto-saves'))"></span>
+    </div>
+
+    <div class="pref-master" :class="prefs.enabled ? '' : 'off'">
+      <div class="pref-ico gold" style="width:44px;height:44px;border-radius:15px"><i data-lucide="bell-ring" class="w-5 h-5"></i></div>
+      <div class="min-w-0 flex-1">
+        <div class="font-semibold text-[15px] t-head" x-text="prefs.enabled ? 'Push notifications are ON' : 'Push notifications are OFF'"></div>
+        <div class="text-[12px] t-muted leading-snug">Master switch · enable / disable all push notifications at once.</div>
+      </div>
+      <button type="button" role="switch" class="zsw zsw-lg" :class="prefs.enabled ? 'on' : ''" :aria-checked="prefs.enabled ? 'true' : 'false'" aria-label="Enable or disable all push notifications" :disabled="!prefsLoaded || busy.enabled" @click="togglePref('enabled', 'Push notifications')"></button>
+    </div>
+
+    <div x-show="!prefs.enabled" x-cloak class="text-[12px] px-4 py-2.5 rounded-2xl gold" style="background:rgb(var(--c-gold)/.1);border:1px solid rgb(var(--c-gold)/.28)">Master switch is off &mdash; no push alerts will be sent, whatever the toggles below say.</div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {{ prefrow('trade_opened', 'Trade Opened', 'A new paper position was opened.', 'rocket', '') }}
+      {{ prefrow('trade_closed', 'Trade Closed', 'A position closed in profit or loss.', 'circle-check', '') }}
+      {{ prefrow('profit_locked', 'Profit Locked', 'Partial close + break-even stop engaged.', 'lock', 'gold') }}
+      {{ prefrow('signal_created', 'Signal Created', 'A fresh high-conviction signal appeared.', 'radar', '') }}
+      {% if user and user.role == 'OWNER' %}
+      {{ prefrow('signal_dismissed', 'Signal Dismissed', 'A signal expired or was rejected (Owner only).', 'x-circle', 'gold') }}
+      {% endif %}
+      {{ prefrow('midnight_report', 'Midnight Daily Report', 'Dual-account summary at 12:00 AM PKT.', 'moon-star', '') }}
+      {{ prefrow('daily_limit', 'Daily Loss Limit / Cooldown', 'Risk limit hit or cooldown started.', 'shield-alert', 'gold') }}
+    </div>
+  </section>
 
   <div x-show="loaded && items.length === 0" x-cloak class="card p-12 text-center">
     <div class="mx-auto mb-4 w-14 h-14 rounded-2xl grid place-items-center float" style="background:rgb(var(--c-ice)/.12);border:1px solid rgb(var(--c-ice)/.3)"><i data-lucide="bell" class="w-6 h-6 ice"></i></div>
@@ -50,6 +95,39 @@
   function notifPage() {
     return {
       acc: "", items: [], msg: "", loaded: false,
+      prefs: { enabled: true, trade_opened: true, trade_closed: true, profit_locked: true, signal_created: true, midnight_report: true, daily_limit: true },
+      prefsLoaded: false, busy: {}, saveState: "",
+      async loadPrefs() {
+        const d = await ZM.get("/api/notifications/preferences");
+        if (d && d.preferences) this.prefs = Object.assign({}, this.prefs, d.preferences);
+        else ZM.toast("Could not load notification preferences", "err");
+        this.prefsLoaded = true;
+        this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+      },
+      /* Optimistic toggle -> PUT -> reconcile with server truth (auto-save, no Save button). */
+      async togglePref(key, label) {
+        if (this.busy[key]) return;
+        const prev = !!this.prefs[key];
+        const next = !prev;
+        this.prefs[key] = next;
+        this.busy[key] = true;
+        this.saveState = "saving";
+        const body = {};
+        body[key] = next;
+        const r = await ZM.send("/api/notifications/preferences", "PUT", body);
+        this.busy[key] = false;
+        if (r.ok && r.data && r.data.preferences) {
+          this.prefs = Object.assign({}, this.prefs, r.data.preferences);
+          this.saveState = "saved";
+          const on = !!this.prefs[key];
+          ZM.toast(key === "enabled" ? (on ? "Push notifications enabled" : "All push notifications disabled") : (label + " alerts " + (on ? "on" : "off")));
+          setTimeout(() => { if (this.saveState === "saved") this.saveState = ""; }, 2200);
+        } else {
+          this.prefs[key] = prev;
+          this.saveState = "err";
+          ZM.toast("Could not save " + label + " - try again", "err");
+        }
+      },
       async load() {
         const q = this.acc ? ("?account_id=" + this.acc) : "";
         const d = await ZM.get("/api/notifications" + q);

@@ -58,18 +58,56 @@
   </div>
 
   <!-- ===== Viewers ===== -->
-  <section class="card p-5 md:p-6 space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-2"><h2 class="h-title text-[16px] font-semibold">Viewer accounts <span class="chip ml-1">1-device login lock</span></h2><span class="chip num" x-text="viewers.length + ' viewers'"></span></div>
-    <form @submit.prevent="createViewer()" class="flex flex-wrap gap-2.5">
-      <input x-model="newViewer.email" type="email" required placeholder="viewer@email.com" class="input input-sm flex-1 min-w-[200px]">
-      <input x-model="newViewer.password" type="password" required minlength="6" placeholder="Password (min 6 chars)" class="input input-sm flex-1 min-w-[180px]">
+  <section class="card p-5 md:p-6 space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 class="h-title text-[16px] font-semibold">Viewer accounts <span class="chip ml-1">1-device login lock</span></h2>
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="chip num" x-text="viewers.length + ' viewers'"></span>
+        <button type="button" @click="revokeAllViewers()" class="btn btn-loss btn-sm"><i data-lucide="log-out" class="w-3.5 h-3.5"></i>Force Sign Out All Viewers</button>
+      </div>
+    </div>
+
+    <form @submit.prevent="createViewer()" class="space-y-4">
+      <div class="flex flex-wrap gap-2.5">
+        <input x-model="newViewer.email" type="email" required placeholder="viewer@email.com" class="input input-sm flex-1 min-w-[200px]">
+        <input x-model="newViewer.password" type="password" required minlength="6" placeholder="Password (min 6 chars)" class="input input-sm flex-1 min-w-[180px]">
+      </div>
+      <div class="tile tile-roomy space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="lbl" style="margin:0">Access expiry</span>
+          <span class="chip exp-chip num" :class="newViewer.preset === 'none' ? '' : 'chip-ice'" x-text="previewText()"></span>
+        </div>
+        <div class="exp-presets">
+          <button type="button" class="btn btn-sm" :class="newViewer.preset === 24 ? 'btn-on' : ''" @click="setPreset(24)">24 Hours</button>
+          <button type="button" class="btn btn-sm" :class="newViewer.preset === 168 ? 'btn-on' : ''" @click="setPreset(168)">7 Days</button>
+          <button type="button" class="btn btn-sm" :class="newViewer.preset === 720 ? 'btn-on' : ''" @click="setPreset(720)">30 Days</button>
+          <button type="button" class="btn btn-sm" :class="newViewer.preset === 'none' ? 'btn-on' : ''" @click="setPreset('none')">No Expiry</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="text-[11.5px] t-muted" for="viewer-expiry-custom">or pick an exact date &amp; time</label>
+          <input id="viewer-expiry-custom" type="datetime-local" x-model="newViewer.custom" @input="newViewer.preset = newViewer.custom ? 'custom' : 'none'" class="input input-sm" style="width:auto;min-width:210px" :class="newViewer.preset === 'custom' ? 'btn-on' : ''">
+        </div>
+      </div>
       <button type="submit" class="btn btn-gold btn-sm">+ Add viewer</button>
     </form>
-    <div class="space-y-2">
+
+    <div class="space-y-2.5">
       <template x-for="v in viewers" :key="v.id">
-        <div class="tile flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-3 min-w-0"><div class="avatar viewer" style="width:32px;height:32px;border-radius:11px;font-size:12px" x-text="(v.email || '?').slice(0, 1).toUpperCase()"></div><div class="min-w-0"><div class="num font-semibold text-[12.5px] t-head truncate-1" x-text="v.email"></div><span class="chip mt-1" :class="v.is_active ? 'chip-up' : 'chip-down'" x-text="v.is_active ? 'ACTIVE' : 'DISABLED'"></span></div></div>
-          <div class="flex flex-wrap gap-2">
+        <div class="tile tile-roomy flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="avatar viewer" style="width:34px;height:34px;border-radius:12px;font-size:12px" x-text="(v.email || '?').slice(0, 1).toUpperCase()"></div>
+            <div class="min-w-0">
+              <div class="num font-semibold text-[12.5px] t-head truncate-1" x-text="v.email"></div>
+              <div class="mt-1.5 flex flex-wrap items-center gap-2">
+                <span class="chip" :class="v.is_active ? 'chip-up' : 'chip-down'" x-text="v.is_active ? 'ACTIVE' : 'DISABLED'"></span>
+                <span class="chip exp-chip num" :class="expiryInfo(v, $store.now.t).cls" x-text="expiryInfo(v, $store.now.t).text"></span>
+                <span class="num text-[10.5px] t-muted" x-show="v.expires_at" x-text="'until ' + ZM.fmtTime(v.expires_at)"></span>
+              </div>
+            </div>
+          </div>
+          <div class="viewer-actions">
+            <button type="button" @click="extendViewer(v, 168)" class="btn btn-profit btn-sm" title="Add 7 days to the current expiry">Extend +7d</button>
+            <button type="button" @click="editExpiry(v)" class="btn btn-sm">Edit expiry</button>
             <button type="button" @click="toggleViewer(v)" class="btn btn-sm" x-text="v.is_active ? 'Disable' : 'Enable'"></button>
             <button type="button" @click="resetViewerPwd(v)" class="btn btn-ice btn-sm">Reset pass</button>
             <button type="button" @click="deleteViewer(v)" class="btn btn-loss btn-sm">Delete</button>
@@ -139,7 +177,7 @@
     const J = { "Content-Type": "application/json" };
     return {
       slug, sys: {}, backups: [], viewers: [], sessions: [], auditLogs: [],
-      newViewer: { email: "", password: "" },
+      newViewer: { email: "", password: "", preset: "none", custom: "" },
       dlg: { open: false, title: "", body: "", input: null, value: "", placeholder: "", confirmText: "Confirm", danger: false, resolve: null },
       get ramPct() { return this.sys.ram_total_mb ? Math.min(100, (this.sys.ram_used_mb / this.sys.ram_total_mb) * 100) : 0; },
       notify(msg, kind = "ok") { ZM.toast(msg, kind); },
@@ -166,10 +204,86 @@
         if (au.ok) this.auditLogs = au.data.logs || [];
       },
       async createViewer() {
-        const r = await this.j("viewers", { method: "POST", headers: J, body: JSON.stringify(this.newViewer) });
+        const nv = this.newViewer;
+        const body = { email: nv.email, password: nv.password };
+        if (nv.preset === "custom") {
+          const d = nv.custom ? new Date(nv.custom) : null;
+          if (!d || isNaN(d.getTime())) { this.notify("Pick a valid expiry date & time.", "err"); return; }
+          if (d.getTime() <= Date.now()) { this.notify("Expiry must be in the future.", "err"); return; }
+          body.expires_at = d.toISOString();
+        } else if (typeof nv.preset === "number") {
+          body.preset_hours = nv.preset;
+        }
+        const r = await this.j("viewers", { method: "POST", headers: J, body: JSON.stringify(body) });
         if (!r.ok) { this.notify(r.data.detail || "Error", "err"); return; }
-        this.newViewer = { email: "", password: "" };
+        this.newViewer = { email: "", password: "", preset: "none", custom: "" };
         this.notify("Viewer account created!");
+        await this.loadAll();
+      },
+      /* ---- expiry helpers ---- */
+      setPreset(p) { this.newViewer.preset = p; this.newViewer.custom = ""; },
+      parseExp(s) {
+        if (!s) return null;
+        let x = String(s);
+        if (!/[zZ]$|[+-]\d{2}:?\d{2}$/.test(x)) x += "Z";
+        const t = Date.parse(x);
+        return isNaN(t) ? null : t;
+      },
+      fmtLeft(ms) {
+        const s = Math.max(0, Math.floor(ms / 1000));
+        const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+        if (d > 0) return d + "d " + h + "h";
+        if (h > 0) return h + "h " + m + "m";
+        return Math.max(1, m) + "m";
+      },
+      expiryInfo(v, _tick) {
+        const t = this.parseExp(v.expires_at);
+        if (t === null) return { text: "No expiry", cls: "" };
+        const ms = t - Date.now();
+        if (ms <= 0) return { text: "Expired", cls: "chip-down" };
+        return { text: "Expires in " + this.fmtLeft(ms), cls: ms < 86400000 ? "chip-gold" : "chip-ice" };
+      },
+      previewText() {
+        const p = this.newViewer.preset;
+        if (p === "none") return "No expiry";
+        let ms = null;
+        if (typeof p === "number") ms = Date.now() + p * 3600000;
+        else if (p === "custom" && this.newViewer.custom) { const d = new Date(this.newViewer.custom); ms = isNaN(d.getTime()) ? null : d.getTime(); }
+        if (ms === null) return "Pick a date";
+        if (ms <= Date.now()) return "Date is in the past";
+        return "Ends " + new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+      },
+      toLocalInput(ms) {
+        const d = new Date(ms), p = (n) => String(n).padStart(2, "0");
+        return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+      },
+      async patchViewer(v, body, okMsg) {
+        const r = await this.j("viewers/" + v.id, { method: "PATCH", headers: J, body: JSON.stringify(body) });
+        this.notify(r.ok ? okMsg : (r.data.detail || "Update failed"), r.ok ? "ok" : "err");
+        await this.loadAll();
+      },
+      async extendViewer(v, hours) {
+        const cur = this.parseExp(v.expires_at);
+        const days = Math.round(hours / 24);
+        if (cur === null || cur <= Date.now()) {
+          await this.patchViewer(v, { preset_hours: hours }, "Access set to " + days + " days from now.");
+        } else {
+          await this.patchViewer(v, { expires_at: new Date(cur + hours * 3600000).toISOString() }, "Access extended by " + days + " days.");
+        }
+      },
+      async editExpiry(v) {
+        const cur = this.parseExp(v.expires_at);
+        const val = await this.ask({ title: "Edit access expiry", body: "Pick the exact date & time " + v.email + " loses access. Leave empty to remove the expiry.", input: "datetime-local", value: cur ? this.toLocalInput(cur) : "", confirmText: "Save expiry" });
+        if (val === null) return;
+        if (val === "") { await this.patchViewer(v, { expires_at: "" }, "Expiry removed."); return; }
+        const d = new Date(val);
+        if (isNaN(d.getTime())) { this.notify("Invalid date.", "err"); return; }
+        await this.patchViewer(v, { expires_at: d.toISOString() }, "Expiry updated.");
+      },
+      async revokeAllViewers() {
+        if (!(await this.ask({ title: "Force sign out all viewers?", body: "Every active viewer session ends immediately. They will need to log in again.", confirmText: "Sign out all", danger: true }))) return;
+        const r = await this.j("viewers/revoke-all", { method: "POST" });
+        this.notify(r.ok ? ("Signed out " + (r.data.revoked || 0) + " viewer session(s).") : (r.data.detail || "Failed"), r.ok ? "ok" : "err");
         await this.loadAll();
       },
       async toggleViewer(v) {

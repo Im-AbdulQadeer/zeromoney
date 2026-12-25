@@ -14,7 +14,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.core.database import today_in_timezone, utc_now_iso
+from app.engine.intel import count_crossed_funding_windows
 from app.engine.risk_engine import (
+    MAKER_FEE_PCT,
     SLIPPAGE_PCT,
     TAKER_FEE_PCT,
     evaluate_order_risk,
@@ -23,7 +25,8 @@ from app.engine.risk_engine import (
 
 DEFAULT_PARTIAL_CLOSE_PCT = 0.5
 DEFAULT_TRAIL_ATR_MULT = 1.3
-DEFAULT_MAX_HOLD_HOURS = 36
+DEFAULT_MAX_HOLD_HOURS = 18
+MAX_LOCKED_RUNNER_HOURS = 30
 
 
 def _fill_entry(raw_price: float, side: str) -> float:
@@ -103,6 +106,8 @@ def open_paper_trade(
     market_price: float,
     signal_id: int | None = None,
     vault_approved: bool = False,
+    exec_mode: str = "TAKER",
+    fear_greed: int | None = None,
     now_dt: datetime | None = None,
     tz_name: str = "Asia/Karachi",
 ) -> dict[str, Any]:
@@ -121,6 +126,8 @@ def open_paper_trade(
         entry_price=market_price,
         coin_filters=filters,
         vault_approved=vault_approved,
+        exec_mode=exec_mode,
+        fear_greed=fear_greed,
         now_dt=now,
     )
     if not check["approved"]:
@@ -128,8 +135,9 @@ def open_paper_trade(
 
     side = str(check["side"])
     qty = float(check["qty"])
-    entry_fill = _fill_entry(float(market_price), side)
-    entry_fee = qty * entry_fill * TAKER_FEE_PCT
+    _is_maker = str(exec_mode).upper() == "MAKER"
+    entry_fill = float(market_price) if _is_maker else _fill_entry(float(market_price), side)
+    entry_fee = qty * entry_fill * (MAKER_FEE_PCT if _is_maker else TAKER_FEE_PCT)
 
     sl = float(signal["stop_loss"])
     tp1 = float(signal["tp1"]) if signal.get("tp1") is not None else None
@@ -283,6 +291,43 @@ def _finalize_trade_close(
     }
 
 
+def _settle_funding_for_trade(
+    conn: sqlite3.Connection,
+    trade: sqlite3.Row,
+    *,
+    mark_price: float,
+    funding_rate: float,
+    now: datetime,
+    now_iso: str,
+) -> tuple[sqlite3.Row, dict[str, Any] | None]:
+    """Idempotently settle crossed 8h UTC Binance funding windows (00:00, 08:00, 16:00)."""
+    if not (math.isfinite(funding_rate) and funding_rate != 0.0 and mark_price > 0.0):
+        return trade, None
+    keys = set(trade.keys())
+    ref_dt = _parse_iso(trade["last_funding_at"] if "last_funding_at" in keys else None) or _parse_iso(trade["opened_at"])
+    if ref_dt is None:
+        return trade, None
+    periods, last_slot = count_crossed_funding_windows(ref_dt, now)
+    rem_qty = float(trade["remaining_qty"])
+    if periods <= 0 or last_slot is None or rem_qty <= 0.0:
+        return trade, None
+    side = str(trade["side"]).upper()
+    notional = rem_qty * mark_price
+    delta = (-notional * funding_rate * periods) if side == "LONG" else (notional * funding_rate * periods)
+    prev_fp = float(trade["funding_paid"] or 0.0) if "funding_paid" in keys else 0.0
+    acct = str(trade["account_id"])
+    conn.execute(
+        "UPDATE trades SET realized_pnl = ?, funding_paid = ?, last_funding_at = ? WHERE id = ? AND account_id = ?;",
+        (round(float(trade["realized_pnl"]) + delta, 8), round(prev_fp - delta, 8), last_slot.isoformat(timespec="seconds"), trade["id"], acct),
+    )
+    conn.execute("UPDATE accounts SET cash = cash + ?, updated_at = ? WHERE id = ?;", (delta, now_iso, acct))
+    updated = conn.execute("SELECT * FROM trades WHERE id = ? LIMIT 1;", (trade["id"],)).fetchone()
+    return (updated if updated is not None else trade), {
+        "trade_id": int(trade["id"]), "account_id": acct, "symbol": str(trade["symbol"]),
+        "side": side, "event": "FUNDING_SETTLED", "periods": periods, "funding_delta": round(delta, 6),
+    }
+
+
 def refresh_account_equity(
     conn: sqlite3.Connection,
     account_id: str,
@@ -343,6 +388,7 @@ def manage_open_trades(
     live_prices: dict[str, float],
     *,
     atr_map: dict[str, float] | None = None,
+    funding_map: dict[str, float] | None = None,
     partial_close_pct: float = DEFAULT_PARTIAL_CLOSE_PCT,
     trail_atr_mult: float = DEFAULT_TRAIL_ATR_MULT,
     max_hold_hours: int = DEFAULT_MAX_HOLD_HOURS,
@@ -355,6 +401,7 @@ def manage_open_trades(
     now_iso = now.isoformat(timespec="seconds")
     partial_pct = max(0.1, min(0.9, float(partial_close_pct)))
     atrs = atr_map or {}
+    fundings = funding_map or {}
 
     rows = conn.execute(
         """
@@ -372,6 +419,10 @@ def manage_open_trades(
         price = live_prices.get(sym)
         if price is None or not (math.isfinite(price) and price > 0.0):
             continue
+        if sym in fundings:
+            trade, f_ev = _settle_funding_for_trade(conn, trade, mark_price=float(price), funding_rate=float(fundings[sym]), now=now, now_iso=now_iso)
+            if f_ev is not None:
+                events.append(f_ev)
 
         side = str(trade["side"])
         entry_fill = float(trade["entry_price"])
@@ -476,10 +527,22 @@ def manage_open_trades(
                     )
                     continue
 
-        # 5) TIME-STOP (closes stale unlocked trades stuck sideways)
-        if not profit_locked:
-            opened_dt = _parse_iso(trade["opened_at"])
-            if opened_dt is not None and (now - opened_dt) >= timedelta(hours=max(1, int(max_hold_hours))):
+        # 5) TIME-STOP (20h unlocked / 48h stalled runner)
+        opened_dt = _parse_iso(trade["opened_at"])
+        if opened_dt is not None:
+            age = now - opened_dt
+            _sn_l = str(trade["strategy_name"] or "").lower()
+            _eff_h = 72 if ("_4h_" in _sn_l or "@4h" in _sn_l or "turtle" in _sn_l) else max(1, int(max_hold_hours))
+            _eff_r = 96 if _eff_h == 72 else MAX_LOCKED_RUNNER_HOURS
+            if not profit_locked and _eff_h < 72 and age >= timedelta(hours=10):
+                _isl = float(trade["initial_stop_loss"] or stop_loss) if "initial_stop_loss" in trade.keys() else stop_loss
+                _idist = abs(entry_fill - _isl)
+                if _idist > 0.0:
+                    _rnow = ((price - entry_fill) if side == "LONG" else (entry_fill - price)) / _idist
+                    if _rnow <= 0.10:
+                        events.append(_finalize_trade_close(conn, trade, raw_exit_price=price, exit_reason="MOMENTUM_DECAY", now=now))
+                        continue
+            if (not profit_locked and age >= timedelta(hours=_eff_h)) or (profit_locked and age >= timedelta(hours=_eff_r)):
                 events.append(_finalize_trade_close(conn, trade, raw_exit_price=price, exit_reason="TIME_STOP", now=now))
 
     refresh_account_equity(conn, acct, live_prices, record_snapshot=record_snapshot, now_iso=now_iso)

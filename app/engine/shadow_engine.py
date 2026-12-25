@@ -18,6 +18,7 @@ from typing import Any
 from app.core.database import utc_now_iso
 
 TAKER_FEE_PCT = 0.0005
+MAKER_FEE_PCT = 0.0002
 SLIPPAGE_PCT = 0.0002
 SHADOW_NOTIONAL = 100.0
 SHADOW_CAPITAL_BASE = 1000.0
@@ -63,6 +64,7 @@ def register_shadow_strategy(
     name: str,
     technique_name: str,
     params: dict[str, Any],
+    exec_mode: str = "TAKER",
 ) -> int:
     """Register a candidate strategy safely in TESTING status (idempotent by name)."""
     clean_name = name.strip()
@@ -82,10 +84,10 @@ def register_shadow_strategy(
     conn.execute(
         """
         INSERT OR IGNORE INTO shadow_strategies (
-            name, technique_name, params_json, status, created_at
-        ) VALUES (?, ?, ?, 'TESTING', ?);
+            name, technique_name, params_json, status, exec_mode, created_at
+        ) VALUES (?, ?, ?, 'TESTING', ?, ?);
         """,
-        (clean_name[:80], clean_tech[:120], json.dumps(safe_params, sort_keys=True), now_iso),
+        (clean_name[:80], clean_tech[:120], json.dumps(safe_params, sort_keys=True), "MAKER" if str(exec_mode).upper() == "MAKER" else "TAKER", now_iso),
     )
     row = conn.execute(
         "SELECT id FROM shadow_strategies WHERE name = ? LIMIT 1;",
@@ -107,7 +109,7 @@ def open_shadow_trade(
     now_iso = now.isoformat(timespec="seconds")
 
     strat = conn.execute(
-        "SELECT id, status FROM shadow_strategies WHERE id = ? LIMIT 1;",
+        "SELECT id, status, exec_mode FROM shadow_strategies WHERE id = ? LIMIT 1;",
         (int(strategy_id),),
     ).fetchone()
     if strat is None:
@@ -156,9 +158,10 @@ def open_shadow_trade(
     if dup_count > 0:
         return {"opened": False, "reason": "duplicate_shadow_symbol"}
 
-    entry_fill = _fill_entry(float(market_price), side)
+    is_maker = ("exec_mode" in strat.keys() and str(strat["exec_mode"]).upper() == "MAKER")
+    entry_fill = float(market_price) if is_maker else _fill_entry(float(market_price), side)
     qty = SHADOW_NOTIONAL / entry_fill
-    entry_fee = qty * entry_fill * TAKER_FEE_PCT
+    entry_fee = qty * entry_fill * (MAKER_FEE_PCT if is_maker else TAKER_FEE_PCT)
 
     cur = conn.execute(
         """
@@ -523,7 +526,7 @@ def get_promoted_strategies(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     """Return all PROMOTED strategies ready for Account A signal scanning."""
     rows = conn.execute(
         """
-        SELECT id, name, technique_name, params_json
+        SELECT id, name, technique_name, params_json, exec_mode
         FROM shadow_strategies
         WHERE status = 'PROMOTED'
         ORDER BY id ASC;
@@ -541,6 +544,7 @@ def get_promoted_strategies(conn: sqlite3.Connection) -> list[dict[str, Any]]:
                 "name": str(r["name"]),
                 "technique_name": str(r["technique_name"]),
                 "params": params if isinstance(params, dict) else {},
+                "exec_mode": str(r["exec_mode"] or "TAKER") if "exec_mode" in r.keys() else "TAKER",
             }
         )
     return out

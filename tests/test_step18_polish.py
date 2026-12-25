@@ -54,7 +54,7 @@ def test_account_a_max_two_same_direction_guard(tmp_path: Path) -> None:
     init_db(db_file)
     seed_defaults(db_file, settings=Settings(db_path=str(db_file)))
     with transaction(db_file) as conn:
-        for sym in ("BTCUSDT", "ETHUSDT", "SOLUSDT"):
+        for sym in ("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT"):
             conn.execute(
                 "INSERT INTO coins (symbol, status, is_eligible, tick_size, step_size, min_qty, min_notional, updated_at) VALUES (?, 'TRADING', 1, 0.01, 0.01, 0.01, 5.0, ?);",
                 (sym, NOW.isoformat()),
@@ -66,11 +66,13 @@ def test_account_a_max_two_same_direction_guard(tmp_path: Path) -> None:
 
         assert open_paper_trade(conn, "A", _sig("BTCUSDT", "LONG"), market_price=100.0, now_dt=NOW, tz_name="UTC")["opened"] is True
         assert open_paper_trade(conn, "A", _sig("ETHUSDT", "LONG"), market_price=100.0, now_dt=NOW, tz_name="UTC")["opened"] is True
-        # 3rd simultaneous LONG on Account A must be blocked!
-        third = evaluate_order_risk(conn, "A", _sig("SOLUSDT", "LONG"), entry_price=100.0, now_dt=NOW)
-        assert third == {"approved": False, "reason": "max_same_direction_reached"}
-        # SHORT diversification still allowed!
-        assert open_paper_trade(conn, "A", _sig("SOLUSDT", "SHORT"), market_price=100.0, now_dt=NOW, tz_name="UTC")["opened"] is True
+        assert open_paper_trade(conn, "A", _sig("SOLUSDT", "LONG"), market_price=100.0, now_dt=NOW, tz_name="UTC")["opened"] is True
+        # 4th simultaneous LONG on Account A must be blocked (Step 28 max_same_side_open=3)!
+        fourth = evaluate_order_risk(conn, "A", _sig("XRPUSDT", "LONG"), entry_price=100.0, now_dt=NOW)
+        assert fourth == {"approved": False, "reason": "max_same_direction_reached"}
+        # Once 1 winner locks Break-Even ($0 heat), SHORT diversification on a fresh coin is allowed!
+        conn.execute("UPDATE trades SET profit_locked = 1 WHERE account_id = 'A' AND symbol = 'BTCUSDT';")
+        assert open_paper_trade(conn, "A", _sig("XRPUSDT", "SHORT"), market_price=100.0, now_dt=NOW, tz_name="UTC")["opened"] is True
 
 
 def test_live_floating_pnl_today_pnl_and_history_page(monkeypatch, tmp_path: Path) -> None:
