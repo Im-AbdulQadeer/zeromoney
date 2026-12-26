@@ -55,7 +55,7 @@ def test_same_tick_win_cancels_fresh_pause_while_3_real_losses_still_pause(tmp_p
     # Case 1: loss #3 + win in the same tick -> NO pause!
     db1 = _db(tmp_path, "s29_same.db")
     with transaction(db1) as conn:
-        conn.execute("UPDATE accounts SET consecutive_losses = 2 WHERE id = 'A';")
+        conn.execute("UPDATE accounts SET consecutive_losses = 2, trading_day = ? WHERE id = 'A';", (NOW.date().isoformat(),))
         open_paper_trade(conn, "A", {"symbol": "BTCUSDT", "side": "LONG", "tier": "STRONG", "stop_loss": 98.0, "tp1": 103.0, "tp2": 106.0}, market_price=100.0, now_dt=NOW, tz_name="UTC")
         open_paper_trade(conn, "A", {"symbol": "ETHUSDT", "side": "LONG", "tier": "STRONG", "stop_loss": 98.0, "tp1": 103.0, "tp2": 106.0}, market_price=100.0, now_dt=NOW, tz_name="UTC")
         manage_open_trades(conn, "A", {"BTCUSDT": 97.5, "ETHUSDT": 106.5}, now_dt=NOW + timedelta(minutes=5))
@@ -65,7 +65,7 @@ def test_same_tick_win_cancels_fresh_pause_while_3_real_losses_still_pause(tmp_p
     # Case 2: real 3rd loss with NO win -> 4h pause still triggers!
     db2 = _db(tmp_path, "s29_loss.db")
     with transaction(db2) as conn:
-        conn.execute("UPDATE accounts SET consecutive_losses = 2 WHERE id = 'A';")
+        conn.execute("UPDATE accounts SET consecutive_losses = 2, trading_day = ? WHERE id = 'A';", (NOW.date().isoformat(),))
         open_paper_trade(conn, "A", {"symbol": "SOLUSDT", "side": "LONG", "tier": "STRONG", "stop_loss": 98.0, "tp1": 103.0, "tp2": 106.0}, market_price=100.0, now_dt=NOW, tz_name="UTC")
         manage_open_trades(conn, "A", {"SOLUSDT": 97.5}, now_dt=NOW + timedelta(minutes=5))
         r2 = conn.execute("SELECT consecutive_losses, paused_until FROM accounts WHERE id = 'A';").fetchone()
