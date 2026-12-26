@@ -19,6 +19,10 @@ EXIT_REASON_TEXT: dict[str, str] = {
     "STOP_LOSS": "Cut cleanly by mandatory Stop-Loss to protect capital.",
     "TIME_STOP": "Closed stale trade after max holding window with no follow-through.",
     "MOMENTUM_DECAY": "Closed stalled intraday trade early after 10h with no follow-through.",
+    "SMART_REVERSAL": "Active Exit Guardian banked profit on closed-candle EMA20 reversal.",
+    "TREND_FLIP_EXIT": "Active Exit Guardian cut trade early after EMA20/EMA50 trend flipped.",
+    "BTC_PROTECT_EXIT": "Active Exit Guardian banked profit when BTC Leader Gate flipped adverse.",
+    "PROFIT_LOCK_BE": "Closed at +0.10R Profit Protection lock after reaching +1.0R peak.",
 }
 
 
@@ -27,6 +31,20 @@ def get_tz(tz_name: str = "Asia/Karachi"):
         return ZoneInfo(tz_name)
     except ZoneInfoNotFoundError:
         return PKT_FALLBACK_TZ if tz_name == "Asia/Karachi" else timezone.utc
+
+
+def public_exit_label(exit_reason: str | None, realized_pnl: float | None = None) -> tuple[str, str]:
+    """Neutral, technique-free (code, explanation) for Viewer APIs."""
+    if not exit_reason:
+        return ("", "")
+    if realized_pnl is not None:
+        val = float(realized_pnl)
+        if val > 0.05:
+            return ("CLOSED_PROFIT", "Closed in profit.")
+        if val < -0.05:
+            return ("CLOSED_LOSS", "Closed with controlled loss.")
+        return ("CLOSED_FLAT", "Closed near entry price.")
+    return ("CLOSED", "Position closed.")
 
 
 def explain_exit_reason(exit_reason: str | None) -> str:
@@ -248,8 +266,8 @@ def _fmt_report_trade(row: sqlite3.Row, *, usd_pkr_rate: float, include_owner: b
         "fees_paid_pkr": round(fees * usd_pkr_rate, 2),
         "funding_paid": funding,
         "funding_paid_pkr": round(funding * usd_pkr_rate, 2),
-        "exit_reason": reason_code,
-        "exit_explanation": explain_exit_reason(reason_code) if reason_code else None,
+        "exit_reason": (reason_code if include_owner else public_exit_label(reason_code, pnl)[0]) if reason_code else None,
+        "exit_explanation": (explain_exit_reason(reason_code) if include_owner else public_exit_label(reason_code, pnl)[1]) if reason_code else None,
         "opened_at": row["opened_at"],
         "closed_at": row["closed_at"],
         "duration_minutes": _duration_minutes(row["opened_at"], row["closed_at"], now_utc),
@@ -261,7 +279,7 @@ def _fmt_report_trade(row: sqlite3.Row, *, usd_pkr_rate: float, include_owner: b
             "technique_name": str(row["technique_name"] or "") if "technique_name" in keys else "",
             "regime": str(row["regime"] or "") if "regime" in keys else "",
             "auditor_grade": row["auditor_grade"] if "auditor_grade" in keys else None,
-            "exec_mode": "MAKER" if "_maker" in sname.lower() else "TAKER",
+            "exec_mode": "MAKER" if "maker" in sname.lower() else "TAKER",
         }
     return item
 

@@ -96,27 +96,14 @@
           <div class="tile"><span class="lbl">Starting balance</span><div class="v num" x-text="'$' + ZM.fmtNum(activeAcc.start_balance, 2)"></div></div>
           <div class="tile"><span class="lbl">Available</span><div class="v num" x-text="'$' + ZM.fmtNum(activeAcc.available, 2)"></div></div>
           <div class="tile"><span class="lbl">Invested (margin)</span><div class="v num" x-text="'$' + ZM.fmtNum(activeAcc.invested, 2)"></div></div>
-          <div class="tile"><span class="lbl">Open / closed trades</span><div class="v num" x-text="activeAcc.open_trades_count + ' / ' + activeAcc.closed_trades_count"></div></div>
+          <div class="tile"><span class="lbl">Market Outlook</span><div class="v font-semibold" :class="activeAcc.market_outlook?.tone === 'up' ? 'up' : (activeAcc.market_outlook?.tone === 'down' ? 'down' : 'gold')" x-text="activeAcc.market_outlook?.label || 'Good'"></div></div>
           <div class="tile"><span class="lbl">Realised PnL</span><div class="v num" :class="ZM.cls(activeAcc.realized_pnl)" x-text="ZM.fmtSigned(activeAcc.realized_pnl, 2)"></div></div>
           <div class="tile"><span class="lbl">Unrealised PnL</span><div class="v num" :class="ZM.cls(activeAcc.unrealized_pnl)" x-tick:pnl="activeAcc.unrealized_pnl"></div></div>
           <div class="tile"><span class="lbl">Wins / losses</span><div class="v num"><span class="up" x-text="activeAcc.wins"></span> <span class="t-muted">/</span> <span class="down" x-text="activeAcc.losses"></span></div></div>
           <div class="tile"><span class="lbl">Win rate · USD→PKR</span><div class="v num" x-text="ZM.fmtNum(activeAcc.win_rate * 100, 0) + '% · Rs ' + ZM.fmtNum(pkrRate, 2)"></div></div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 relative" style="z-index:1">
-          <div>
-            <div class="flex justify-between lbl mb-1.5"><span>Daily loss budget</span><span class="num" x-text="ZM.fmtNum(activeAcc.daily_loss_used, 2) + ' / ' + ZM.fmtNum(activeAcc.daily_loss_limit, 2)"></span></div>
-            <div class="meter" :class="ZM.pct(activeAcc.daily_loss_used, activeAcc.daily_loss_limit) > 75 ? 'bad' : (ZM.pct(activeAcc.daily_loss_used, activeAcc.daily_loss_limit) > 40 ? 'warn' : '')"><i :style="'width:' + ZM.pct(activeAcc.daily_loss_used, activeAcc.daily_loss_limit) + '%'"></i></div>
-          </div>
-          <div>
-            <div class="flex justify-between lbl mb-1.5"><span>Trade slots</span><span class="num" x-text="activeAcc.open_trades_count + ' / ' + activeAcc.max_open_trades"></span></div>
-            <div class="meter ice"><i :style="'width:' + ZM.pct(activeAcc.open_trades_count, activeAcc.max_open_trades) + '%'"></i></div>
-          </div>
-          <div>
-            <div class="flex justify-between lbl mb-1.5"><span>Win rate</span><span class="num" x-text="ZM.fmtNum(activeAcc.win_rate * 100, 0) + '%'"></span></div>
-            <div class="meter"><i :style="'width:' + (activeAcc.win_rate * 100) + '%'"></i></div>
-          </div>
-        </div>
+        
       </div>
     </template>
   </section>

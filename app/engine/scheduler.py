@@ -48,7 +48,7 @@ from app.llm.router import FreeLLMRouter
 
 logger = logging.getLogger(__name__)
 
-FAST_MONITOR_SECONDS = 20.0
+FAST_MONITOR_SECONDS = 3.0
 SCAN_INTERVAL_SECONDS = 600.0        # 10 minutes
 OVERSIGHT_INTERVAL_SECONDS = 3600.0  # 1 hour
 EQUITY_SNAPSHOT_INTERVAL_SECONDS = 300.0
@@ -73,6 +73,61 @@ def _insert_notification(
         """,
         (account_id, audience, ntype, title[:140], body[:400], sentiment, utc_now_iso()),
     )
+
+
+def _eval_active_exit_signal(
+    trade_row: Any,
+    candles_1h: list[dict[str, Any]],
+    candles_4h: list[dict[str, Any]],
+    btc_gate: dict[str, Any] | None,
+    market_price: float,
+    now_dt: datetime,
+) -> str | None:
+    """Deterministic SMART_EXIT + BTC_PROTECT_EXIT watcher (365d backtest-proven)."""
+    from app.engine.indicators import ema as _ema
+    sym = str(trade_row["symbol"]).upper()
+    side = str(trade_row["side"]).upper()
+    entry = float(trade_row["entry_price"] or 0.0)
+    isl = float(trade_row["initial_stop_loss"] or trade_row["stop_loss"] or 0.0)
+    sdist = abs(entry - isl)
+    if entry <= 0.0 or sdist <= 0.0 or market_price <= 0.0:
+        return None
+    cur_r = ((market_price - entry) if side == "LONG" else (entry - market_price)) / sdist
+
+    # 1) BTC Emergency Dump/Pump Protect (only banks profit if >= +0.25R)
+    if btc_gate and sym != "BTCUSDT" and cur_r >= 0.25:
+        if side == "LONG" and bool(btc_gate.get("block_alt_long")):
+            return "BTC_PROTECT_EXIT"
+        if side == "SHORT" and bool(btc_gate.get("block_alt_short")):
+            return "BTC_PROTECT_EXIT"
+
+    # 2) Closed-candle EMA20 reversal (profit >= +0.40R) or EMA20xEMA50 flip after >= 3 bars
+    sn = str(trade_row["strategy_name"] or "").lower()
+    is_4h = ("@1h" not in sn and "_1h_" not in sn and ("_4h_" in sn or "@4h" in sn))
+    bars = drop_unclosed_candles(candles_4h if is_4h else candles_1h)
+    if len(bars) < 55:
+        return None
+    cl = [float(b["close"]) for b in bars]
+    op = [float(b["open"]) for b in bars]
+    e20 = float(_ema(cl, 20)[-1])
+    e50 = float(_ema(cl, 50)[-1])
+    if not (math.isfinite(e20) and math.isfinite(e50)):
+        return None
+
+    rev_bar = (cl[-1] < e20 and cl[-1] < op[-1]) if side == "LONG" else (cl[-1] > e20 and cl[-1] > op[-1])
+    if cur_r >= 0.40 and rev_bar:
+        return "SMART_REVERSAL"
+
+    try:
+        opened = datetime.fromisoformat(str(trade_row["opened_at"]))
+        opened = opened if opened.tzinfo else opened.replace(tzinfo=timezone.utc)
+        min_age = timedelta(hours=12 if is_4h else 3)
+        cross_against = (e20 < e50) if side == "LONG" else (e20 > e50)
+        if (now_dt - opened) >= min_age and cross_against:
+            return "TREND_FLIP_EXIT"
+    except ValueError:
+        pass
+    return None
 
 
 def _compute_atr_15m(candles_15m: list[dict[str, Any]]) -> float | None:
@@ -156,12 +211,30 @@ class AutonomousScheduler:
         syms = [str(r["symbol"]) for r in rows]
         if not syms:
             return []
+        import json as _pj
+        prio: list[str] = ["BTCUSDT"] if "BTCUSDT" in syms else []
+        with get_connection(db_file, ensure_wal=False) as conn:
+            for pr in conn.execute("SELECT params_json FROM shadow_strategies WHERE status = 'PROMOTED';").fetchall():
+                try:
+                    psym = str((_pj.loads(pr["params_json"]) or {}).get("symbol") or "").upper().strip()
+                except Exception:
+                    psym = ""
+                if psym and psym in syms and psym not in prio:
+                    prio.append(psym)
         start = self._scan_offset % len(syms)
-        batch = syms[start : start + SCAN_BATCH_SIZE]
-        if len(batch) < SCAN_BATCH_SIZE and len(syms) > SCAN_BATCH_SIZE:
-            batch.extend(syms[: SCAN_BATCH_SIZE - len(batch)])
+        rot = syms[start : start + SCAN_BATCH_SIZE]
+        if len(rot) < SCAN_BATCH_SIZE and len(syms) > SCAN_BATCH_SIZE:
+            rot.extend(syms[: SCAN_BATCH_SIZE - len(rot)])
         self._scan_offset = (start + SCAN_BATCH_SIZE) % len(syms)
-        return batch
+        batch: list[str] = []
+        for s in prio + rot:
+            if s not in batch:
+                batch.append(s)
+        for osym in self._collect_open_symbols():
+            if osym not in prio:
+                prio.append(osym)
+        extra = [s for s in rot if s not in prio][:12]
+        return prio + extra
 
     def _collect_open_symbols(self) -> list[str]:
         db_file = self._cfg().db_file
@@ -182,7 +255,14 @@ class AutonomousScheduler:
             acct = ev.get("account_id")
             sym = ev.get("symbol", "")
             etype = ev.get("event")
-            if etype == "PROFIT_LOCKED":
+            if etype == "SOFT_LOCKED":
+                _insert_notification(
+                    conn, account_id=acct, audience="ALL", ntype="profit_locked",
+                    title=f"[{acct}] Profit Protected (+1R): {sym}",
+                    body=f"Stop-Loss shifted above entry ({ev.get('new_stop_loss')}) to protect gains.",
+                    sentiment="PROFIT",
+                )
+            elif etype == "PROFIT_LOCKED":
                 _insert_notification(
                     conn,
                     account_id=acct,
@@ -297,7 +377,7 @@ class AutonomousScheduler:
             try:
                 c15 = await self._market.fetch_klines(sym, "15m", limit=160)
                 c1h = await self._market.fetch_klines(sym, "1h", limit=210)
-                c4h = await self._market.fetch_klines(sym, "4h", limit=210)
+                c4h = await self._market.fetch_klines(sym, "4h", limit=260)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -335,13 +415,33 @@ class AutonomousScheduler:
                             save_intel_snapshot(conn, intel_data)
                         except Exception:
                             pass
+                    # Active Exit Guardian: watch open trades on this coin with fresh closed candles + BTC Gate
+                    _now_g = datetime.now(timezone.utc)
+                    _open_rows = conn.execute(
+                        "SELECT * FROM trades WHERE symbol = ? AND status IN ('OPEN', 'PARTIAL');", (sym,)
+                    ).fetchall()
+                    if _open_rows:
+                        _ex_map: dict[str, str] = {}
+                        for _tr in _open_rows:
+                            _rsn = _eval_active_exit_signal(_tr, c1h, c4h, btc_gate, market_price, _now_g)
+                            if _rsn:
+                                _ex_map[f"{_tr['account_id']}:{_tr['id']}"] = _rsn
+                        if _ex_map:
+                            for _ac in ("A", "B"):
+                                _evg = run_trade_management_step(
+                                    conn, _ac, {sym: market_price}, atr_map=self._atr_map,
+                                    funding_map=(self._intel.get_funding_map() if cfg.enable_live_feeds else None),
+                                    exit_signals=_ex_map, now_dt=_now_g,
+                                )
+                                if _evg:
+                                    self._emit_trade_events_notifications(conn, _evg)
                     res = process_signal_pipeline(
                         conn, symbol=sym, candles_15m=c15, candles_1h=c1h, candles_4h=c4h,
                         market_price=market_price, strategies=promoted_strats or None,
                         btc_gate=btc_gate, intel=intel_data, btc_candles_15m=b15, fear_greed=self._intel.get_fear_greed(), tz_name=cfg.timezone,
                     )
                     sig = res.get("signal")
-                    if sig is not None:
+                    if sig is not None and not res.get("skip_notify"):
                         s_cnt = 1
                         _insert_notification(
                             conn, account_id="A", audience="ALL", ntype="signal_created",
@@ -375,18 +475,55 @@ class AutonomousScheduler:
                             )
                         dispatch_pending_notifications(conn)
                     for ts in testing_strats:
-                        s_sig = evaluate_symbol(sym, c15, c1h, c4h, strategies=[ts], btc_gate=btc_gate)
+                        s_sig = evaluate_symbol(sym, c15, c1h, c4h, strategies=[ts], btc_gate=btc_gate, intel=intel_data, btc_candles_15m=b15)
                         if s_sig is not None and open_shadow_trade(conn, ts["id"], s_sig, market_price=market_price).get("opened"):
                             os_ += 1
                     return s_cnt, oa, ob, os_
 
-            sc, oa, ob, os_ = await asyncio.to_thread(_apply_for_symbol)
+            try:
+                sc, oa, ob, os_ = await asyncio.to_thread(_apply_for_symbol)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("Scan apply error for %s: %s", sym, exc)
+                continue
             signals_found += sc; opened_a += oa; opened_b += ob; opened_shadow += os_
             if inter_delay > 0:
                 await asyncio.sleep(inter_delay)
 
         self._last_scan_at = utc_now_iso()
         gc.collect()
+        try:
+            import json as _fj
+            with transaction(cfg.db_file) as _fconn:
+                _fconn.execute(
+                    """INSERT INTO settings (key, value, updated_at) VALUES ('scan_funnel', ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at;""",
+                    (_fj.dumps({"ts": utc_now_iso(), "batch": len(batch), "promoted_cnt": len(promoted_strats), "btc_gate": btc_gate.get("reason") if isinstance(btc_gate, dict) else "none", "signals": signals_found, "opened_a": opened_a, "opened_b": opened_b, "opened_shadow": opened_shadow}), utc_now_iso()),
+                )
+                _fg = self._intel.get_fear_greed()
+                _bg = btc_gate if isinstance(btc_gate, dict) else {}
+                _br = str(_bg.get("reason") or "none")
+                _breg = str(_bg.get("btc_regime") or "NEUTRAL").upper()
+                _blk_l = bool(_bg.get("block_alt_long"))
+                _blk_s = bool(_bg.get("block_alt_short"))
+                _btc_bullish = any(k in (_br + " " + _breg).lower() for k in ("bull", "trend", "open"))
+                if _blk_l or any(k in _breg for k in ("DUMP", "CRASH", "SPIKE", "CHOP")) or (_fg is not None and _fg <= 15 and not _btc_bullish):
+                    _ml = "BAD"
+                    _mr = f"High caution — capital protection active (BTC={_br}" + (f", F&G={_fg}/100" if _fg is not None else "") + ")"
+                elif (_fg is None or _fg >= 40) and (_btc_bullish or signals_found >= 3):
+                    _ml = "EXCELLENT"
+                    _mr = f"Strong trend — favorable conditions (BTC={_br}" + (f", F&G={_fg}/100" if _fg is not None else "") + f", {signals_found} setups)"
+                else:
+                    _ml = "GOOD"
+                    _mr = f"Balanced market — selective entries (BTC={_br}" + (f", F&G={_fg}/100 cautious sentiment" if (_fg is not None and _fg <= 25) else (f", F&G={_fg}/100" if _fg is not None else "")) + ")"
+                _fconn.execute(
+                    """INSERT INTO settings (key, value, updated_at) VALUES ('market_mood', ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at;""",
+                    (_fj.dumps({"label": _ml, "reason": _mr, "btc_gate": _br, "fear_greed": _fg, "signals": signals_found, "opened_a": opened_a, "opened_b": opened_b, "updated_at": utc_now_iso()}), utc_now_iso()),
+                )
+        except Exception:
+            pass
         return {"scanned": len(batch), "signals": signals_found, "opened_a": opened_a, "opened_b": opened_b, "opened_shadow": opened_shadow}
 
     async def run_hourly_cycle(self) -> dict[str, Any]:
@@ -493,11 +630,169 @@ class AutonomousScheduler:
                 """,
                 (today_pkt, utc_now_iso()),
             )
+            if cfg.enable_live_feeds:
+                try:
+                    import json as _mj
+                    _mrow = conn.execute("SELECT value FROM settings WHERE key = 'market_mood' LIMIT 1;").fetchone()
+                    if _mrow and _mrow["value"]:
+                        _md = _mj.loads(_mrow["value"])
+                        _insert_notification(
+                            conn,
+                            account_id=None,
+                            audience="OWNER",
+                            ntype="market_mood",
+                            title=f"Daily Market Mood: {_md.get('label', 'GOOD')} ({today_pkt})",
+                            body=f"{_md.get('reason', '')} | Last scan: {_md.get('signals', 0)} sig (A:{_md.get('opened_a', 0)} B:{_md.get('opened_b', 0)})",
+                            sentiment="PROFIT" if _md.get("label") == "EXCELLENT" else ("LOSS" if _md.get("label") == "BAD" else "INFO"),
+                        )
+                except Exception:
+                    pass
         try:
             await asyncio.to_thread(create_backup, cfg.db_file, cfg.backup_path, note="daily", keep=cfg.backup_retention_days)
         except Exception as exc:
             logger.warning("Daily auto backup failed: %s", exc)
         return {"today_pkt": today_pkt, "reports": reports, "board": board}
+
+
+    async def maybe_run_5day_auto_discover(self) -> dict[str, Any] | None:
+        """Every 5 days: backtest up to 6 newly eligible safe coins (4h + 1h MAKER) and auto-promote strict winners."""
+        cfg = self._cfg()
+        if not cfg.enable_live_feeds or not cfg.db_file.is_file():
+            return None
+        import json as _aj
+        from datetime import datetime as _dt, timezone as _tz
+        now_ts = time.time()
+        with get_connection(cfg.db_file, ensure_wal=False) as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key = 'last_5day_discover_ts' LIMIT 1;").fetchone()
+            log_row = conn.execute("SELECT value FROM settings WHERE key = 'auto_discover_log' LIMIT 1;").fetchone()
+        if row is None or not str(row["value"] or "").strip():
+            # Seed timestamp to now so first scheduled auto-run triggers cleanly 5 days from deployment
+            with transaction(cfg.db_file) as conn:
+                conn.execute(
+                    "INSERT INTO settings (key, value, updated_at) VALUES ('last_5day_discover_ts', ?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at;",
+                    (str(int(now_ts)), utc_now_iso()),
+                )
+            return None
+        try:
+            last_ts = float(row["value"])
+        except Exception:
+            last_ts = 0.0
+        if (now_ts - last_ts) < (5 * 86400):
+            return None
+        try:
+            seen_log: dict[str, float] = _aj.loads(log_row["value"]) if (log_row and log_row["value"]) else {}
+        except Exception:
+            seen_log = {}
+
+        with get_connection(cfg.db_file, ensure_wal=False) as conn:
+            safe_syms = [
+                str(r["symbol"]).upper()
+                for r in conn.execute(
+                    "SELECT symbol FROM coins WHERE is_eligible=1 AND last_price>0 "
+                    "ORDER BY COALESCE(volume_24h,0) DESC;"
+                ).fetchall()
+            ]
+            prom_syms = set()
+            for pr in conn.execute("SELECT params_json FROM shadow_strategies WHERE status='PROMOTED';").fetchall():
+                try:
+                    ps = str((_aj.loads(pr["params_json"] or "{}")).get("symbol") or "").upper()
+                    if ps:
+                        prom_syms.add(ps)
+                except Exception:
+                    pass
+
+        targets = [s for s in safe_syms if s not in prom_syms and (now_ts - float(seen_log.get(s, 0.0))) >= (5 * 86400)][:6]
+        with transaction(cfg.db_file) as conn:
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('last_5day_discover_ts', ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at;",
+                (str(int(now_ts)), utc_now_iso()),
+            )
+        if not targets:
+            return {"checked": 0, "promoted": 0}
+
+        from app.engine.backtester import run_batch_backtest, WF_FAMILIES, DISCOVERY_FAMILIES
+        fam_params = {n: dict(p) for n, _t, p in (WF_FAMILIES + DISCOVERY_FAMILIES)}
+        for iv in ("4h", "1h"):
+            await run_batch_backtest(targets, interval=iv, days=365, discover=True, promote_shadow=False, db_path=cfg.db_file)
+        for s in targets:
+            seen_log[s] = now_ts
+
+        added = 0
+        added_syms: set[str] = set()
+        now_iso = _dt.now(_tz.utc).isoformat(timespec="seconds")
+        with transaction(cfg.db_file) as conn:
+            ss_cols = [r[1] for r in conn.execute("PRAGMA table_info(shadow_strategies)").fetchall()]
+            trow = conn.execute("SELECT * FROM shadow_strategies WHERE status='PROMOTED' ORDER BY id DESC LIMIT 1").fetchone()
+            if trow is not None:
+                tmpl = dict(trow)
+                ex_names = {str(r["name"]) for r in conn.execute("SELECT name FROM shadow_strategies").fetchall()}
+                for iv, min_bars, min_n in (("4h", 800, 8), ("1h", 4000, 12)):
+                    ph = ",".join("?" for _ in targets)
+                    brows = conn.execute(
+                        f"SELECT symbol, strategy_name, summary_json FROM backtest_runs "
+                        f"WHERE symbol IN ({ph}) AND passed=1 AND exec_mode='MAKER' "
+                        f"AND strategy_name LIKE ? AND bars_tested>=? AND oos_trades>=? "
+                        f"AND oos_profit_factor>=1.35 AND oos_max_dd_pct<=15.0 "
+                        f"ORDER BY oos_profit_factor DESC, oos_trades DESC;",
+                        (*targets, f"%@{iv}", min_bars, min_n),
+                    ).fetchall()
+                    cnt_sym: dict[str, int] = {}
+                    seen_pair: set[tuple[str, str]] = set()
+                    for r in brows:
+                        sym = str(r["symbol"]).upper()
+                        base = str(r["strategy_name"]).split("@")[0].strip()
+                        if (sym, base) in seen_pair or cnt_sym.get(sym, 0) >= 2:
+                            continue
+                        seen_pair.add((sym, base))
+                        nm = f"365d WF {base}@{iv} MAKER [{sym}]"
+                        if nm in ex_names:
+                            continue
+                        try:
+                            sj = _aj.loads(r["summary_json"] or "{}")
+                        except Exception:
+                            sj = {}
+                        raw_p = sj.get("params") if isinstance(sj.get("params"), dict) else fam_params.get(base, {})
+                        params = {**dict(raw_p), "base_strategy": base, "interval": iv, "symbol": sym}
+                        ins = dict(tmpl)
+                        ins.pop("id", None)
+                        ins["name"] = nm
+                        ins["technique_name"] = nm
+                        ins["params_json"] = _aj.dumps(params, sort_keys=True)
+                        ins["exec_mode"] = "MAKER"
+                        ins["status"] = "PROMOTED"
+                        for tk in ("created_at", "updated_at", "promoted_at"):
+                            if tk in ins: ins[tk] = now_iso
+                        if "archived_at" in ins: ins["archived_at"] = None
+                        for zk in ("trades_count", "closed_trades", "wins", "losses"):
+                            if zk in ins: ins[zk] = 0
+                        for fk in ("total_pnl", "net_pnl", "net_roi_pct", "win_rate", "profit_factor", "max_drawdown_pct"):
+                            if fk in ins: ins[fk] = 0.0
+                        cols = [c for c in ins.keys() if c in ss_cols]
+                        conn.execute(
+                            f"INSERT INTO shadow_strategies ({','.join(cols)}) VALUES ({','.join('?' for _ in cols)})",
+                            [ins[c] for c in cols],
+                        )
+                        ex_names.add(nm)
+                        cnt_sym[sym] = cnt_sym.get(sym, 0) + 1
+                        added += 1
+                        added_syms.add(sym)
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('auto_discover_log', ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at;",
+                (_aj.dumps(seen_log), utc_now_iso()),
+            )
+            _insert_notification(
+                conn,
+                account_id=None,
+                audience="OWNER",
+                ntype="shadow_update",
+                title="5-Day Auto Discovery Complete",
+                body=f"Tested {len(targets)} coins ({', '.join(targets)}) | Auto-promoted {added} strategies" + (f" ({', '.join(sorted(added_syms))})" if added_syms else ""),
+                sentiment="PROFIT" if added > 0 else "INFO",
+            )
+        return {"checked": len(targets), "promoted": added, "symbols": sorted(added_syms)}
 
     async def _main_loop(self) -> None:
         # Let market_data sync coins & WS before the first scan cycle
@@ -537,6 +832,13 @@ class AutonomousScheduler:
                     raise
                 except Exception as exc:
                     logger.warning("Midnight PKT job error: %s", exc)
+
+                try:
+                    await self.maybe_run_5day_auto_discover()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.warning("5-day auto discover error: %s", exc)
 
                 await asyncio.sleep(FAST_MONITOR_SECONDS)
         except asyncio.CancelledError:

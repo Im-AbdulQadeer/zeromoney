@@ -26,7 +26,7 @@
       <div class="font-semibold text-[13.5px] t-head">{{ title }}</div>
       <div class="text-[11.5px] t-muted leading-snug">{{ desc }}</div>
     </div>
-    <button type="button" role="switch" class="zsw" :class="prefs['{{ key }}'] ? 'on' : ''" :aria-checked="prefs['{{ key }}'] ? 'true' : 'false'" aria-label="{{ title }}" :disabled="!prefsLoaded || busy['{{ key }}']" @click="togglePref('{{ key }}', '{{ title }}')"></button>
+    <button type="button" role="switch" class="zsw" :class="prefs['{{ key }}'] ? 'on' : ''" :aria-checked="prefs['{{ key }}'] ? 'true' : 'false'" aria-label="{{ title }}" :disabled="busy['{{ key }}'] === true" @click="togglePref('{{ key }}', '{{ title }}')"></button>
   </div>
   {% endmacro %}
 
@@ -46,7 +46,7 @@
         <div class="font-semibold text-[15px] t-head" x-text="prefs.enabled ? 'Push notifications are ON' : 'Push notifications are OFF'"></div>
         <div class="text-[12px] t-muted leading-snug">Master switch · enable / disable all push notifications at once.</div>
       </div>
-      <button type="button" role="switch" class="zsw zsw-lg" :class="prefs.enabled ? 'on' : ''" :aria-checked="prefs.enabled ? 'true' : 'false'" aria-label="Enable or disable all push notifications" :disabled="!prefsLoaded || busy.enabled" @click="togglePref('enabled', 'Push notifications')"></button>
+      <button type="button" role="switch" class="zsw zsw-lg" style="position:relative;z-index:10;cursor:pointer" :class="prefs.enabled ? 'on' : ''" :aria-checked="prefs.enabled ? 'true' : 'false'" aria-label="Enable or disable all push notifications" :disabled="masterSaving" @click="togglePref('enabled', 'Push notifications')"></button>
     </div>
 
     <div x-show="!prefs.enabled" x-cloak class="text-[12px] px-4 py-2.5 rounded-2xl gold" style="background:rgb(var(--c-gold)/.1);border:1px solid rgb(var(--c-gold)/.28)">Master switch is off &mdash; no push alerts will be sent, whatever the toggles below say.</div>
@@ -96,36 +96,62 @@
     return {
       acc: "", items: [], msg: "", loaded: false,
       prefs: { enabled: true, trade_opened: true, trade_closed: true, profit_locked: true, signal_created: true, midnight_report: true, daily_limit: true },
-      prefsLoaded: false, busy: {}, saveState: "",
+      prefsLoaded: false, busy: {}, masterSaving: false, saveState: "",
       async loadPrefs() {
-        const d = await ZM.get("/api/notifications/preferences");
-        if (d && d.preferences) this.prefs = Object.assign({}, this.prefs, d.preferences);
-        else ZM.toast("Could not load notification preferences", "err");
-        this.prefsLoaded = true;
+        try {
+          const d = await ZM.get("/api/notifications/preferences");
+          if (d && d.preferences) this.prefs = Object.assign({}, this.prefs, d.preferences);
+          else ZM.toast("Could not load notification preferences", "err");
+        } catch (e) {
+          console.error("loadPrefs failed:", e);
+        } finally {
+          this.prefsLoaded = true;
+        }
         this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
       },
       /* Optimistic toggle -> PUT -> reconcile with server truth (auto-save, no Save button). */
       async togglePref(key, label) {
-        if (this.busy[key]) return;
+        if ((key === "enabled" && this.masterSaving) || this.busy[key]) return;
         const prev = !!this.prefs[key];
+        const prevAll = Object.assign({}, this.prefs);
         const next = !prev;
         this.prefs[key] = next;
-        this.busy[key] = true;
+        this.busy = Object.assign({}, this.busy, { [key]: true });
+        if (key === "enabled") this.masterSaving = true;
         this.saveState = "saving";
         const body = {};
         body[key] = next;
-        const r = await ZM.send("/api/notifications/preferences", "PUT", body);
-        this.busy[key] = false;
-        if (r.ok && r.data && r.data.preferences) {
-          this.prefs = Object.assign({}, this.prefs, r.data.preferences);
-          this.saveState = "saved";
-          const on = !!this.prefs[key];
-          ZM.toast(key === "enabled" ? (on ? "Push notifications enabled" : "All push notifications disabled") : (label + " alerts " + (on ? "on" : "off")));
-          setTimeout(() => { if (this.saveState === "saved") this.saveState = ""; }, 2200);
-        } else {
-          this.prefs[key] = prev;
+        if (key === "enabled") {
+          const allKeys = ["trade_opened", "trade_closed", "profit_locked", "signal_created", "midnight_report", "daily_limit"{% if user and user.role == 'OWNER' %}, "signal_dismissed"{% endif %}];
+          for (const k of allKeys) {
+            this.prefs[k] = next;
+            body[k] = next;
+          }
+        } else if (next && !this.prefs.enabled) {
+          this.prefs.enabled = true;
+          body.enabled = true;
+        }
+        try {
+          const r = await ZM.send("/api/notifications/preferences", "PUT", body);
+          if (r && r.ok && r.data && r.data.preferences) {
+            this.prefs = Object.assign({}, this.prefs, r.data.preferences);
+            this.saveState = "saved";
+            const on = !!this.prefs[key];
+            ZM.toast(key === "enabled" ? (on ? "Push notifications enabled" : "All push notifications disabled") : (label + " alerts " + (on ? "on" : "off")));
+            setTimeout(() => { if (this.saveState === "saved") this.saveState = ""; }, 2200);
+          } else {
+            this.prefs = prevAll;
+            this.saveState = "err";
+            ZM.toast("Could not save " + label + " - try again", "err");
+          }
+        } catch (e) {
+          console.error("togglePref failed:", e);
+          this.prefs = prevAll;
           this.saveState = "err";
-          ZM.toast("Could not save " + label + " - try again", "err");
+          ZM.toast("Save error: " + (e?.message || "network"), "err");
+        } finally {
+          this.busy = Object.assign({}, this.busy, { [key]: false });
+          if (key === "enabled") this.masterSaving = false;
         }
       },
       async load() {

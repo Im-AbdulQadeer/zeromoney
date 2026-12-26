@@ -36,6 +36,24 @@
     </div>
   </div>
 
+  <!-- Market Mood & Live Scan Funnel (Owner-only) -->
+  <div x-show="intel.market_mood || intel.scan_funnel" x-cloak class="card p-4 border border-amber-500/20 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+    <div class="space-y-1">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="eyebrow gold">Daily Market Mood</span>
+        <span class="chip font-bold"
+              :class="intel.market_mood?.label === 'EXCELLENT' ? 'chip-up' : (intel.market_mood?.label === 'BAD' ? 'chip-down' : 'chip-gold')"
+              x-text="intel.market_mood?.label || 'GOOD'"></span>
+      </div>
+      <div class="text-xs t-muted" x-text="intel.market_mood?.reason || 'Waiting for next scan cycle…'"></div>
+    </div>
+    <div class="text-xs num t-muted flex flex-wrap items-center gap-2">
+      <span class="chip chip-ice" x-text="'Scan: ' + (intel.scan_funnel?.batch ?? 0) + ' coins / ' + (intel.scan_funnel?.promoted_cnt ?? 0) + ' strats'"></span>
+      <span class="chip" x-text="'Sig: ' + (intel.scan_funnel?.signals ?? 0) + ' · A:' + (intel.scan_funnel?.opened_a ?? 0) + ' · B:' + (intel.scan_funnel?.opened_b ?? 0)"></span>
+      <span x-show="intel.next_auto_discover" class="chip chip-gold" x-text="'Next 5d Auto-Scan: ' + intel.next_auto_discover"></span>
+    </div>
+  </div>
+
   <!-- AI Daily Report Brief -->
   <div x-show="blocklist.ai_daily_report" x-cloak class="card p-4 space-y-1.5 border border-sky-500/20">
     <div class="flex items-center justify-between gap-2">

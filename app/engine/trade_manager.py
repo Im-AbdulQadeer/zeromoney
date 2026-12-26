@@ -108,6 +108,7 @@ def open_paper_trade(
     vault_approved: bool = False,
     exec_mode: str = "TAKER",
     fear_greed: int | None = None,
+    allow_fast_track: bool = False,
     now_dt: datetime | None = None,
     tz_name: str = "Asia/Karachi",
 ) -> dict[str, Any]:
@@ -128,6 +129,7 @@ def open_paper_trade(
         vault_approved=vault_approved,
         exec_mode=exec_mode,
         fear_greed=fear_greed,
+        allow_fast_track=allow_fast_track,
         now_dt=now,
     )
     if not check["approved"]:
@@ -389,6 +391,7 @@ def manage_open_trades(
     *,
     atr_map: dict[str, float] | None = None,
     funding_map: dict[str, float] | None = None,
+    exit_signals: dict[str, str] | None = None,
     partial_close_pct: float = DEFAULT_PARTIAL_CLOSE_PCT,
     trail_atr_mult: float = DEFAULT_TRAIL_ATR_MULT,
     max_hold_hours: int = DEFAULT_MAX_HOLD_HOURS,
@@ -402,6 +405,7 @@ def manage_open_trades(
     partial_pct = max(0.1, min(0.9, float(partial_close_pct)))
     atrs = atr_map or {}
     fundings = funding_map or {}
+    active_exits = exit_signals or {}
 
     rows = conn.execute(
         """
@@ -440,6 +444,8 @@ def manage_open_trades(
                 reason = "TRAILING_STOP"
             elif profit_locked:
                 reason = "BREAKEVEN_LOCK"
+            elif (side == "LONG" and stop_loss > entry_fill) or (side == "SHORT" and stop_loss < entry_fill):
+                reason = "PROFIT_LOCK_BE"
             else:
                 reason = "STOP_LOSS"
             events.append(_finalize_trade_close(conn, trade, raw_exit_price=stop_loss, exit_reason=reason, now=now))
@@ -527,14 +533,37 @@ def manage_open_trades(
                     )
                     continue
 
+        # 4b) ACTIVE EXIT GUARDIAN (SMART_EXIT + BTC_PROTECT_EXIT + LOCK_1.0R)
+        _isl_g = float(trade["initial_stop_loss"] or stop_loss) if "initial_stop_loss" in trade.keys() else stop_loss
+        _idist_g = abs(entry_fill - _isl_g)
+        _ext_reason = active_exits.get(f"{acct}:{trade['id']}") or active_exits.get(sym)
+        if _ext_reason in ("SMART_REVERSAL", "TREND_FLIP_EXIT", "BTC_PROTECT_EXIT") and rem_qty > 0.0:
+            events.append(_finalize_trade_close(conn, trade, raw_exit_price=price, exit_reason=_ext_reason, now=now))
+            continue
+        if not profit_locked and _idist_g > 0.0:
+            _rnow_g = ((price - entry_fill) if side == "LONG" else (entry_fill - price)) / _idist_g
+            if _rnow_g >= 1.0:
+                _soft_sl = (entry_fill + 0.10 * _idist_g) if side == "LONG" else (entry_fill - 0.10 * _idist_g)
+                _better = (_soft_sl > stop_loss) if side == "LONG" else (_soft_sl < stop_loss)
+                if _better:
+                    conn.execute(
+                        "UPDATE trades SET stop_loss = ? WHERE id = ? AND account_id = ?;",
+                        (round(_soft_sl, 8), trade["id"], acct),
+                    )
+                    stop_loss = round(_soft_sl, 8)
+                    events.append({
+                        "trade_id": int(trade["id"]), "account_id": acct, "symbol": sym, "side": side,
+                        "event": "SOFT_LOCKED", "new_stop_loss": stop_loss,
+                    })
+
         # 5) TIME-STOP (20h unlocked / 48h stalled runner)
         opened_dt = _parse_iso(trade["opened_at"])
         if opened_dt is not None:
             age = now - opened_dt
             _sn_l = str(trade["strategy_name"] or "").lower()
-            _eff_h = 72 if ("_4h_" in _sn_l or "@4h" in _sn_l or "turtle" in _sn_l) else max(1, int(max_hold_hours))
-            _eff_r = 96 if _eff_h == 72 else MAX_LOCKED_RUNNER_HOURS
-            if not profit_locked and _eff_h < 72 and age >= timedelta(hours=10):
+            _eff_h = 36 if ("@1h" not in _sn_l and "_1h_" not in _sn_l and ("_4h_" in _sn_l or "@4h" in _sn_l or "turtle" in _sn_l)) else max(1, int(max_hold_hours))
+            _eff_r = 48 if _eff_h == 36 else MAX_LOCKED_RUNNER_HOURS
+            if not profit_locked and _eff_h < 36 and age >= timedelta(hours=10):
                 _isl = float(trade["initial_stop_loss"] or stop_loss) if "initial_stop_loss" in trade.keys() else stop_loss
                 _idist = abs(entry_fill - _isl)
                 if _idist > 0.0:

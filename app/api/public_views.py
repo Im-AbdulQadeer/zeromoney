@@ -53,12 +53,14 @@ def _unrealized(side: str, entry: float, live_px: float, rem_qty: float) -> floa
     return (live_px - entry) * rem_qty if side == "LONG" else (entry - live_px) * rem_qty
 
 
-def _expected_close_iso(opened_at: str) -> str | None:
+def _expected_close_iso(opened_at: str, strategy_name: str = "") -> str | None:
     try:
         dt = datetime.fromisoformat(opened_at)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
-        return (dt + timedelta(hours=MAX_HOLD_HOURS)).isoformat(timespec="seconds")
+        sn = (strategy_name or "").lower()
+        hrs = 36 if ("@1h" not in sn and "_1h_" not in sn and ("_4h_" in sn or "@4h" in sn or "turtle" in sn)) else 18
+        return (dt + timedelta(hours=hrs)).isoformat(timespec="seconds")
     except ValueError:
         return None
 
@@ -75,7 +77,7 @@ def _is_expired_iso(expires_at: str | None) -> bool:
         return False
 
 
-def _serialize_public_trade(row: Any, pkr_rate: float, live_prices: dict[str, float]) -> dict[str, Any]:
+def _serialize_public_trade(row: Any, pkr_rate: float, live_prices: dict[str, float], *, is_owner: bool = False) -> dict[str, Any]:
     sym = str(row["symbol"])
     side = str(row["side"])
     status = str(row["status"])
@@ -122,9 +124,9 @@ def _serialize_public_trade(row: Any, pkr_rate: float, live_prices: dict[str, fl
         "realized_pnl_pkr": round(total_pnl * pkr_rate, 2),
         "fees_paid": round(float(row["fees_paid"]), 4),
         "profit_locked": bool(int(row["profit_locked"])),
-        "exit_reason": row["exit_reason"],
+        "exit_reason": (row["exit_reason"] if (is_owner or not row["exit_reason"]) else __import__("app.engine.reports", fromlist=["public_exit_label"]).public_exit_label(str(row["exit_reason"]), float(total_pnl))[0]),
         "score": int(sig_score) if sig_score is not None else None,
-        "expected_close_at": _expected_close_iso(str(row["opened_at"])) if status in {"OPEN", "PARTIAL"} else None,
+        "expected_close_at": _expected_close_iso(str(row["opened_at"]), str(row["strategy_name"]) if "strategy_name" in row.keys() and row["strategy_name"] else "") if status in {"OPEN", "PARTIAL"} else None,
         "opened_at": str(row["opened_at"]),
         "closed_at": row["closed_at"],
     }
@@ -163,6 +165,23 @@ def _serialize_public_signal(row: Any, pinned_set: set[str]) -> dict[str, Any]:
         "created_at": str(row["created_at"]),
         "pinned": sym in pinned_set,
     }
+
+
+def _viewer_market_outlook(db_file) -> dict[str, str]:
+    import json as _mj
+    label_raw = "GOOD"
+    try:
+        with get_connection(db_file, ensure_wal=False) as _mc:
+            _mr = _mc.execute("SELECT value FROM settings WHERE key = 'market_mood' LIMIT 1;").fetchone()
+            if _mr and _mr["value"]:
+                label_raw = str(_mj.loads(_mr["value"]).get("label") or "GOOD").upper()
+    except Exception:
+        pass
+    if label_raw == "EXCELLENT":
+        return {"label": "Excellent", "note": "Strong trend · Favorable", "tone": "up"}
+    if label_raw == "BAD":
+        return {"label": "Bad", "note": "High caution · Protected", "tone": "down"}
+    return {"label": "Good", "note": "Balanced · Selective", "tone": "gold"}
 
 
 @router.get("/api/accounts")
@@ -246,6 +265,7 @@ def get_accounts(
                         "max_open_trades": int(acc["max_open_trades"]),
                         "open_trades_count": len(my_open),
                         "closed_trades_count": closed_cnt,
+                        "market_outlook": _viewer_market_outlook(get_settings().db_file),
                         "wins": wins,
                         "losses": losses,
                         "win_rate": round((wins / closed_cnt) if closed_cnt > 0 else 0.0, 4),
@@ -280,7 +300,7 @@ def list_public_trades(
     status: Literal["OPEN", "PARTIAL", "CLOSED", "ACTIVE"] | None = Query(default=None),
     search: str = Query(default="", max_length=32),
     limit: int = Query(default=100, ge=1, le=500),
-    _user: AuthenticatedUser = Depends(require_auth),
+    user: AuthenticatedUser = Depends(require_auth),
 ) -> dict[str, Any]:
     cfg = get_settings()
     rate = _pkr_rate(request)
@@ -309,7 +329,7 @@ def list_public_trades(
                 f"""
                 SELECT t.id, t.account_id, t.symbol, t.side, t.status, t.qty, t.remaining_qty,
                        t.entry_price, t.stop_loss, t.tp1, t.tp2, t.exit_price, t.realized_pnl,
-                       t.fees_paid, t.profit_locked, t.exit_reason, t.opened_at, t.closed_at,
+                       t.fees_paid, t.profit_locked, t.exit_reason, t.opened_at, t.closed_at, t.strategy_name,
                        s.score AS sig_score
                 FROM trades t
                 LEFT JOIN signals s ON s.id = t.signal_id
@@ -321,7 +341,8 @@ def list_public_trades(
             ).fetchall()
             open_syms = list({str(r["symbol"]) for r in rows if str(r["status"]) in {"OPEN", "PARTIAL"}})
             live_prices = _live_price_map(request, open_syms)
-            items = [_serialize_public_trade(r, rate, live_prices) for r in rows]
+            is_owner = str(getattr(user, "role", "")).upper() == "OWNER"
+            items = [_serialize_public_trade(r, rate, live_prices, is_owner=is_owner) for r in rows]
 
     return {"trades": items, "count": len(items), "usd_pkr_rate": rate}
 
@@ -515,7 +536,7 @@ async def get_public_coin_detail(
                 """
                 SELECT t.id, t.account_id, t.symbol, t.side, t.status, t.qty, t.remaining_qty,
                        t.entry_price, t.stop_loss, t.tp1, t.tp2, t.exit_price, t.realized_pnl,
-                       t.fees_paid, t.profit_locked, t.exit_reason, t.opened_at, t.closed_at,
+                       t.fees_paid, t.profit_locked, t.exit_reason, t.opened_at, t.closed_at, t.strategy_name,
                        s.score AS sig_score
                 FROM trades t
                 LEFT JOIN signals s ON s.id = t.signal_id
@@ -531,7 +552,7 @@ async def get_public_coin_detail(
                 """
                 SELECT t.id, t.account_id, t.symbol, t.side, t.status, t.qty, t.remaining_qty,
                        t.entry_price, t.stop_loss, t.tp1, t.tp2, t.exit_price, t.realized_pnl,
-                       t.fees_paid, t.profit_locked, t.exit_reason, t.opened_at, t.closed_at,
+                       t.fees_paid, t.profit_locked, t.exit_reason, t.opened_at, t.closed_at, t.strategy_name,
                        s.score AS sig_score
                 FROM trades t
                 LEFT JOIN signals s ON s.id = t.signal_id
@@ -541,7 +562,7 @@ async def get_public_coin_detail(
                 """,
                 (sym,),
             ).fetchall()
-            closed_trades = [_serialize_public_trade(r, rate, live_prices) for r in crows]
+            closed_trades = [_serialize_public_trade(r, rate, live_prices, is_owner=(str(getattr(user, "role", "")).upper() == "OWNER")) for r in crows]
 
     if coin_info is None:
         raise HTTPException(status_code=404, detail="Coin not found.")
@@ -582,11 +603,24 @@ async def get_public_coin_detail(
     }
 
 
+def _mask_pub_sum(summary: dict[str, Any], *, is_owner: bool) -> dict[str, Any]:
+    if is_owner or not isinstance(summary, dict):
+        return summary
+    from app.engine.reports import public_exit_label
+    out = dict(summary)
+    for key in ("best_trade", "worst_trade"):
+        tr = out.get(key)
+        if isinstance(tr, dict) and tr.get("exit_reason"):
+            code, expl = public_exit_label(str(tr["exit_reason"]), float(tr.get("realized_pnl", 0.0)))
+            out[key] = {**tr, "exit_reason": code, "reason": expl}
+    return out
+
+
 @router.get("/api/reports")
 def list_public_reports(
     account_id: Literal["A", "B"] | None = Query(default=None),
     limit: int = Query(default=30, ge=1, le=90),
-    _user: AuthenticatedUser = Depends(require_auth),
+    user: AuthenticatedUser = Depends(require_auth),
 ) -> dict[str, Any]:
     cfg = get_settings()
     where = "WHERE account_id = ?" if account_id is not None else ""
@@ -608,7 +642,7 @@ def list_public_reports(
                     {
                         "report_date": str(r["report_date"]),
                         "account_id": str(r["account_id"]),
-                        "summary": raw.get("public_summary", {}),
+                        "summary": _mask_pub_sum(raw.get("public_summary", {}), is_owner=(str(getattr(user, "role", "")).upper() == "OWNER")),
                         "created_at": str(r["created_at"]),
                     }
                 )

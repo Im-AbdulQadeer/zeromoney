@@ -281,6 +281,21 @@ def owner_intel_snapshot(
             coins = [dict(r) for r in _crows]
         except Exception:
             coins = []
+    import json as _ovj
+    from datetime import datetime as _odt, timezone as _otz
+    _mood, _funnel, _next_ad = None, None, None
+    with get_connection(get_settings().db_file, ensure_wal=False) as _sc:
+        try:
+            for _sr in _sc.execute("SELECT key, value FROM settings WHERE key IN ('market_mood','scan_funnel','last_5day_discover_ts');").fetchall():
+                if _sr["key"] == "market_mood" and _sr["value"]:
+                    _mood = _ovj.loads(_sr["value"])
+                elif _sr["key"] == "scan_funnel" and _sr["value"]:
+                    _funnel = _ovj.loads(_sr["value"])
+                elif _sr["key"] == "last_5day_discover_ts" and _sr["value"]:
+                    _next_ad = _odt.fromtimestamp(float(_sr["value"]) + 5 * 86400, tz=_otz.utc).strftime("%Y-%m-%d %H:%M UTC")
+        except Exception:
+            pass
+    status = {**status, "market_mood": _mood, "scan_funnel": _funnel, "next_auto_discover": _next_ad}
     return {"status": status, "history": history, "coins": coins, "count": len(history)}
 
 

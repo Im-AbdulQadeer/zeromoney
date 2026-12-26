@@ -150,6 +150,7 @@ def evaluate_order_risk(
     vault_approved: bool = False,
     exec_mode: str = "TAKER",
     fear_greed: int | None = None,
+    allow_fast_track: bool = False,
     now_dt: datetime | None = None,
 ) -> dict[str, Any]:
     """Validate and size a trade strictly under the account's deterministic Risk Profile.
@@ -175,7 +176,7 @@ def evaluate_order_risk(
         return {"approved": False, "reason": "invalid_signal_fields"}
 
     # Tier & Knowledge Vault enforcement
-    if tier not in profile.allowed_tiers:
+    if tier not in profile.allowed_tiers and not (profile.account_id == "B" and allow_fast_track):
         return {"approved": False, "reason": f"tier_{tier.lower()}_not_allowed_for_{profile.account_id}"}
     if profile.require_vault_approval and not vault_approved:
         return {"approved": False, "reason": "vault_approval_required"}

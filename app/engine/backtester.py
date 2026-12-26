@@ -314,7 +314,7 @@ def save_backtest_run(conn: sqlite3.Connection, result: dict[str, Any], *, promo
 
 async def run_batch_backtest(
     symbols: list[str], *, interval: str = "1h", days: int = 90,
-    discover: bool = False, promote_shadow: bool = False, db_path: Any = None,
+    discover: bool = False, promote_shadow: bool = False, db_path: Any = None, max_hold_hours: int | None = None,
 ) -> list[dict[str, Any]]:
     target_db = db_path if db_path is not None else get_settings().db_file
     fams = (WF_FAMILIES + DISCOVERY_FAMILIES) if discover else WF_FAMILIES

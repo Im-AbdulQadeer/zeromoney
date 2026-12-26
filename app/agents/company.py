@@ -418,7 +418,8 @@ def process_signal_pipeline(
 
     sname = str(sig.get("strategy_name", ""))
     sparams = sig.get("params") if isinstance(sig.get("params"), dict) else None
-    _is4h = ("_4h_" in sname.lower() or "@4h" in sname.lower() or str((sparams or {}).get("interval", "")).lower() == "4h" or "turtle" in sname.lower())
+    _spiv = str((sparams or {}).get("interval", "")).lower()
+    _is4h = (_spiv == "4h" or (_spiv != "1h" and "@1h" not in sname.lower() and "_1h_" not in sname.lower() and ("_4h_" in sname.lower() or "@4h" in sname.lower() or "turtle" in sname.lower())))
     _tm_bars = candles_4h if (_is4h and len(candles_4h) >= 80) else candles_1h
     tm_a = run_time_machine(_tm_bars, side=str(sig["side"]), strategy_name=sname, params=sparams, strict_min_samples=False, max_hold_bars=18, now_ms=now_ms)
     if not tm_a["passed"]:
@@ -426,44 +427,75 @@ def process_signal_pipeline(
         return {"symbol": symbol, "signal": sig, "time_machine": tm_a, "A": f"tm_veto:{tm_a['reason']}", "B": f"tm_veto:{tm_a['reason']}"}
 
     outcomes: dict[str, Any] = {"symbol": symbol, "signal": sig, "time_machine": tm_a}
-    sig_id_a = persist_signal(conn, "A", sig, time_machine=tm_a)
     em = str(sig.get("exec_mode") or "TAKER").upper()
-    fin_a = evaluate_order_risk(conn, "A", sig, entry_price=market_price, vault_approved=False, exec_mode=em, fear_greed=fear_greed, now_dt=now)
-    if fin_a["approved"]:
-        _record_run(conn, "Finance Agent", "OK", f"[A] {symbol} qty={fin_a['qty']} risk=${fin_a['risk_usd']}")
-        res_a = open_paper_trade(conn, "A", sig, market_price=market_price, signal_id=sig_id_a, exec_mode=em, fear_greed=fear_greed, now_dt=now, tz_name=tz_name)
-        outcomes["A"] = res_a
-        if res_a["opened"]:
-            _record_run(conn, "Trade Opener", "OK", f"[A] opened {symbol} {sig['side']} id={res_a['trade_id']}.")
+    _a_open_dup = conn.execute(
+        "SELECT 1 FROM trades WHERE account_id = 'A' AND symbol = ? AND status IN ('OPEN', 'PARTIAL') LIMIT 1;",
+        (symbol,),
+    ).fetchone() is not None
+    _recent_cut = (now - timedelta(minutes=60)).isoformat(timespec="seconds")
+    _a_sig_dup = conn.execute(
+        "SELECT 1 FROM signals WHERE account_id = 'A' AND symbol = ? AND side = ? AND timeframe = ? AND created_at >= ? LIMIT 1;",
+        (symbol, str(sig["side"]), str(sig.get("timeframe", "15m")), _recent_cut),
+    ).fetchone() is not None
+    if _a_open_dup:
+        outcomes["A"] = {"opened": False, "reason": "duplicate_open_symbol"}
+        outcomes["skip_notify"] = True
     else:
-        conn.execute("UPDATE signals SET status = 'REJECTED' WHERE id = ?;", (sig_id_a,))
-        _record_message(conn, "CRO", "Trade Opener", "VETO", f"[A] {symbol} vetoed: {fin_a['reason']}")
-        outcomes["A"] = {"opened": False, "reason": fin_a["reason"]}
+        fin_a = evaluate_order_risk(conn, "A", sig, entry_price=market_price, vault_approved=False, exec_mode=em, fear_greed=fear_greed, now_dt=now)
+        if fin_a["approved"]:
+            sig_id_a = persist_signal(conn, "A", sig, time_machine=tm_a)
+            _record_run(conn, "Finance Agent", "OK", f"[A] {symbol} qty={fin_a['qty']} risk=${fin_a['risk_usd']}")
+            res_a = open_paper_trade(conn, "A", sig, market_price=market_price, signal_id=sig_id_a, exec_mode=em, fear_greed=fear_greed, now_dt=now, tz_name=tz_name)
+            outcomes["A"] = res_a
+            if res_a["opened"]:
+                _record_run(conn, "Trade Opener", "OK", f"[A] opened {symbol} {sig['side']} id={res_a['trade_id']}.")
+        else:
+            if not _a_sig_dup:
+                sig_id_a = persist_signal(conn, "A", sig, time_machine=tm_a)
+                conn.execute("UPDATE signals SET status = 'REJECTED' WHERE id = ?;", (sig_id_a,))
+                _record_message(conn, "CRO", "Trade Opener", "VETO", f"[A] {symbol} vetoed: {fin_a['reason']}")
+            else:
+                outcomes["skip_notify"] = True
+            outcomes["A"] = {"opened": False, "reason": fin_a["reason"]}
 
-    if sig["tier"] != "STRONG":
-        outcomes["B"] = {"opened": False, "reason": "tier_practice_skipped"}
+    _coin_row = conn.execute("SELECT min_notional FROM coins WHERE symbol = ? LIMIT 1;", (symbol,)).fetchone()
+    _mn = float(_coin_row["min_notional"]) if (_coin_row is not None and _coin_row["min_notional"] is not None) else 999.0
+    _b_1h_ultra = ("@1h" in sname.lower() and bool((sparams or {}).get("b_fast")))
+    _b_365_fast = (("365d" in sname.lower() or sname.lower().startswith("wf_")) and em == "MAKER" and _mn <= 6.0 and ((_is4h and int(sig.get("score") or 0) >= 70) or (_b_1h_ultra and int(sig.get("score") or 0) >= 72)))
+    if sig["tier"] != "STRONG" and not _b_365_fast:
+        outcomes["B"] = {"opened": False, "reason": "b_min_notional_too_high" if (_is4h and em == "MAKER" and _mn > 6.0) else "tier_practice_skipped"}
     else:
         v_ok, v_reason = is_pattern_approved_for_b(conn, symbol=symbol, regime=str(sig["regime"]), strategy_name=sname)
-        if not v_ok:
+        _b_vault_ok = v_ok or (_b_365_fast and v_reason == "awaiting_account_a_proof")
+        if not _b_vault_ok:
             _record_message(conn, "CRO", "Trade Opener", "VETO", f"[B] {symbol} blocked by Vault: {v_reason}")
             outcomes["B"] = {"opened": False, "reason": v_reason}
         else:
-            tm_b = run_time_machine(_tm_bars, side=str(sig["side"]), strategy_name=sname, params=sparams, strict_min_samples=True, max_hold_bars=18, now_ms=now_ms)
+            tm_b = run_time_machine(_tm_bars, side=str(sig["side"]), strategy_name=sname, params=sparams, strict_min_samples=(not _b_365_fast), max_hold_bars=18, now_ms=now_ms)
             if not tm_b["passed"]:
                 _record_message(conn, "CRO", "Trade Opener", "VETO", f"[B] {symbol} TM strict veto: {tm_b['reason']}")
                 outcomes["B"] = {"opened": False, "reason": f"tm_veto:{tm_b['reason']}"}
             else:
-                sig_id_b = persist_signal(conn, "B", sig, time_machine=tm_b)
-                fin_b = evaluate_order_risk(conn, "B", sig, entry_price=market_price, vault_approved=True, exec_mode=em, now_dt=now)
-                if fin_b["approved"]:
-                    res_b = open_paper_trade(conn, "B", sig, market_price=market_price, signal_id=sig_id_b, vault_approved=True, exec_mode=em, now_dt=now, tz_name=tz_name)
-                    outcomes["B"] = res_b
-                    if res_b["opened"]:
-                        _record_run(conn, "Trade Opener", "OK", f"[B] opened {symbol} {sig['side']} id={res_b['trade_id']}.")
+                _b_open_dup = conn.execute(
+                    "SELECT 1 FROM trades WHERE account_id = 'B' AND symbol = ? AND status IN ('OPEN', 'PARTIAL') LIMIT 1;",
+                    (symbol,),
+                ).fetchone() is not None
+                if _b_open_dup:
+                    outcomes["B"] = {"opened": False, "reason": "duplicate_open_symbol"}
                 else:
-                    conn.execute("UPDATE signals SET status = 'REJECTED' WHERE id = ?;", (sig_id_b,))
-                    _record_message(conn, "CRO", "Trade Opener", "VETO", f"[B] {symbol} vetoed: {fin_b['reason']}")
-                    outcomes["B"] = {"opened": False, "reason": fin_b["reason"]}
+                    fin_b = evaluate_order_risk(conn, "B", sig, entry_price=market_price, vault_approved=True, exec_mode=em, allow_fast_track=_b_365_fast, now_dt=now)
+                    if fin_b["approved"]:
+                        sig_id_b = persist_signal(conn, "B", sig, time_machine=tm_b, allow_fast_track=_b_365_fast)
+                        res_b = open_paper_trade(conn, "B", sig, market_price=market_price, signal_id=sig_id_b, vault_approved=True, exec_mode=em, allow_fast_track=_b_365_fast, now_dt=now, tz_name=tz_name)
+                        outcomes["B"] = res_b
+                        if res_b["opened"]:
+                            _record_run(conn, "Trade Opener", "OK", f"[B] opened {symbol} {sig['side']} id={res_b['trade_id']}.")
+                    else:
+                        if not _a_sig_dup:
+                            sig_id_b = persist_signal(conn, "B", sig, time_machine=tm_b, allow_fast_track=_b_365_fast)
+                            conn.execute("UPDATE signals SET status = 'REJECTED' WHERE id = ?;", (sig_id_b,))
+                            _record_message(conn, "CRO", "Trade Opener", "VETO", f"[B] {symbol} vetoed: {fin_b['reason']}")
+                        outcomes["B"] = {"opened": False, "reason": fin_b["reason"]}
     return outcomes
 
 

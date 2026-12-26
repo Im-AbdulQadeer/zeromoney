@@ -737,20 +737,41 @@ def evaluate_symbol_with_reason(
         return None, None
 
     regime_info = classify_regime(c1h, c4h, now_ms=ref_ms)
+    strats_all = strategies if strategies is not None else DEFAULT_STRATEGIES
+    _has_4h_strat = any(
+        str((s.get("params") or {}).get("interval", "")).lower() == "4h"
+        or (
+            str((s.get("params") or {}).get("interval", "")).lower() != "1h"
+            and "@1h" not in str(s.get("name", "")).lower()
+            and ("_4h_" in str(s.get("name", "")).lower() or "@4h" in str(s.get("name", "")).lower())
+        )
+        for s in strats_all
+    )
     regime, htf_bias = str(regime_info["regime"]), str(regime_info["htf_bias"])
-    if regime in ("CHOPPY_RANGE", "HIGH_VOL_SPIKE") or htf_bias not in ("BULL", "BEAR"):
-        return None, None
+    _reg_reason = str(regime_info.get("reason") or "")
+    _is_wick_only = (regime == "HIGH_VOL_SPIKE" and _reg_reason != "range_spike_gt_3.2_atr")
+    _has_1h_wick_ok = any(
+        ("@1h" in str(s.get("name", "")).lower() or str((s.get("params") or {}).get("interval", "")).lower() == "1h")
+        and ("365d" in str(s.get("name", "")).lower() or str(s.get("name", "")).lower().startswith("wf_"))
+        for s in strats_all
+    )
+    if regime == "HIGH_VOL_SPIKE" and not _has_4h_strat and not (_is_wick_only and _has_1h_wick_ok):
+        return None, "high_vol_spike"
+    htf_ok = (regime not in ("CHOPPY_RANGE", "HIGH_VOL_SPIKE")) and htf_bias in ("BULL", "BEAR")
+    if not htf_ok and not _has_4h_strat and not (_is_wick_only and _has_1h_wick_ok):
+        return None, ("high_vol_spike" if regime == "HIGH_VOL_SPIKE" else None)
 
-    side = "LONG" if htf_bias == "BULL" else "SHORT"
-    if btc_gate and sym != "BTCUSDT":
-        if side == "LONG" and bool(btc_gate.get("block_alt_long")):
-            return None, f"btc_gate:{btc_gate.get('reason', 'btc_dump')}"
-        if side == "SHORT" and bool(btc_gate.get("block_alt_short")):
-            return None, f"btc_gate:{btc_gate.get('reason', 'btc_pump')}"
-
-    intel_ok, intel_veto, intel_delta, intel_tags = evaluate_intel_adjustment(side, intel)
-    if not intel_ok:
-        return None, intel_veto
+    side: str | None = ("LONG" if htf_bias == "BULL" else "SHORT") if htf_ok else None
+    intel_delta, intel_tags = 0, []
+    if htf_ok and side is not None:
+        if btc_gate and sym != "BTCUSDT":
+            if side == "LONG" and bool(btc_gate.get("block_alt_long")):
+                return None, f"btc_gate:{btc_gate.get('reason', 'btc_dump')}"
+            if side == "SHORT" and bool(btc_gate.get("block_alt_short")):
+                return None, f"btc_gate:{btc_gate.get('reason', 'btc_pump')}"
+        intel_ok, intel_veto, intel_delta, intel_tags = evaluate_intel_adjustment(side, intel)
+        if not intel_ok:
+            return None, intel_veto
 
     o15, h15, l15, cl15, v15 = _extract_ohlcv(c15)
     atr_15 = _last_finite(atr(h15, l15, cl15, 14))
@@ -763,7 +784,7 @@ def evaluate_symbol_with_reason(
 
     b15_closed = drop_unclosed_candles(btc_candles_15m, now_ms=ref_ms) if btc_candles_15m else None
     best: dict[str, Any] | None = None
-    for strat in (strategies if strategies is not None else DEFAULT_STRATEGIES):
+    for strat in strats_all:
         strat_name = str(strat.get("name", "")).strip()
         technique = str(strat.get("technique_name", strat_name)).strip()
         params = strat.get("params") or {}
@@ -780,45 +801,92 @@ def evaluate_symbol_with_reason(
         if evaluator is None:
             continue
         sn_l = strat_name.lower()
-        if ('_4h_' in sn_l or '@4h' in sn_l or str(params.get('interval', '')) == '4h') and atr_4h_e:
+        _piv = str(params.get('interval', '')).lower()
+        _is4h_s = (_piv == '4h' or (_piv != '1h' and '@1h' not in sn_l and ('_4h_' in sn_l or '@4h' in sn_l))) and bool(atr_4h_e)
+        _is_wick_1h_s = (_is_wick_only and ('@1h' in sn_l or _piv == '1h') and ('365d' in sn_l or sn_l.startswith('wf_')) and bool(atr_1h_e))
+        if not htf_ok and not _is4h_s and not _is_wick_1h_s:
+            continue
+        if _is4h_s:
+            if atr_4h_e and (float(h4h[-1]) - float(l4h[-1])) > 3.2 * float(atr_4h_e):
+                continue
+            _e20_4 = _last_finite(ema(cl4h, 20))
+            _e50_4 = _last_finite(ema(cl4h, 50))
+            _dx4_arr, _, _ = adx(h4h, l4h, cl4h, 14)
+            _dx4 = _last_finite(_dx4_arr)
+            if _e20_4 is None or _e50_4 is None or _e20_4 == _e50_4:
+                continue
+            s_side = "LONG" if _e20_4 > _e50_4 else "SHORT"
+            if btc_gate and sym != "BTCUSDT":
+                if s_side == "LONG" and bool(btc_gate.get("block_alt_long")):
+                    continue
+                if s_side == "SHORT" and bool(btc_gate.get("block_alt_short")):
+                    continue
+            _iok, _iveto, s_intel_delta, s_intel_tags = evaluate_intel_adjustment(s_side, intel)
+            if not _iok:
+                continue
+            s_regime = "STRONG_TREND" if (_dx4 is not None and _dx4 >= 25.0) else ("MODERATE_TREND" if (_dx4 is not None and _dx4 >= 18.0) else "WEAK_TREND")
+            s_regime_info = {**regime_info, "regime": s_regime, "htf_bias": "BULL" if s_side == "LONG" else "BEAR", "adx_1h": float(_dx4) if _dx4 is not None else float(regime_info.get("adx_1h") or 0.0)}
+        elif _is_wick_1h_s:
+            _e20_1 = _last_finite(ema(cl1h, 20))
+            _e50_1 = _last_finite(ema(cl1h, 50))
+            _dx1_arr, _, _ = adx(h1h, l1h, cl1h, 14)
+            _dx1 = _last_finite(_dx1_arr)
+            if _e20_1 is None or _e50_1 is None or _e20_1 == _e50_1:
+                continue
+            s_side = "LONG" if _e20_1 > _e50_1 else "SHORT"
+            if btc_gate and sym != "BTCUSDT":
+                if s_side == "LONG" and bool(btc_gate.get("block_alt_long")):
+                    continue
+                if s_side == "SHORT" and bool(btc_gate.get("block_alt_short")):
+                    continue
+            _iok, _iveto, s_intel_delta, s_intel_tags = evaluate_intel_adjustment(s_side, intel)
+            if not _iok:
+                continue
+            s_regime = "STRONG_TREND" if (_dx1 is not None and _dx1 >= 25.0) else ("MODERATE_TREND" if (_dx1 is not None and _dx1 >= 18.0) else "WEAK_TREND")
+            s_regime_info = {**regime_info, "regime": s_regime, "htf_bias": "BULL" if s_side == "LONG" else "BEAR", "adx_1h": float(_dx1) if _dx1 is not None else float(regime_info.get("adx_1h") or 0.0)}
+        else:
+            if side is None:
+                continue
+            s_side, s_regime, s_regime_info, s_intel_delta, s_intel_tags = side, regime, regime_info, intel_delta, intel_tags
+        if _is4h_s:
             tf_lbl, op_a, hi_a, lo_a, cl_a, vo_a, e_atr, e_px = '4h', o4h, h4h, l4h, cl4h, v4h, atr_4h_e, float(cl4h[-1])
         elif ('_1h_' in sn_l or '@1h' in sn_l or str(params.get('interval', '')) == '1h') and atr_1h_e:
             tf_lbl, op_a, hi_a, lo_a, cl_a, vo_a, e_atr, e_px = '1h', o1h, h1h, l1h, cl1h, v1h, atr_1h_e, float(cl1h[-1])
         else:
             tf_lbl, op_a, hi_a, lo_a, cl_a, vo_a, e_atr, e_px = '15m', o15, h15, l15, cl15, v15, atr_15, float(cl15[-1])
         if evaluator in (_eval_funding_mean_reversion, _eval_oi_divergence_continuation):
-            hit = evaluator(side, op_a, hi_a, lo_a, cl_a, vo_a, regime_info, params, intel=intel)
+            hit = evaluator(s_side, op_a, hi_a, lo_a, cl_a, vo_a, s_regime_info, params, intel=intel)
         elif evaluator is _eval_btc_relative_strength:
-            hit = None if sym == 'BTCUSDT' else evaluator(side, op_a, hi_a, lo_a, cl_a, vo_a, regime_info, params, btc_candles_15m=b15_closed)
+            hit = None if sym == 'BTCUSDT' else evaluator(s_side, op_a, hi_a, lo_a, cl_a, vo_a, s_regime_info, params, btc_candles_15m=b15_closed)
         else:
-            hit = evaluator(side, op_a, hi_a, lo_a, cl_a, vo_a, regime_info, params)
+            hit = evaluator(s_side, op_a, hi_a, lo_a, cl_a, vo_a, s_regime_info, params)
         if hit is None:
             continue
-        levels = compute_trade_levels(side, e_px, e_atr, params)
+        levels = compute_trade_levels(s_side, e_px, e_atr, params)
         if levels is None:
             continue
         base_score, breakdown = _score_candidate(
-            regime_info=regime_info, vol_ratio=float(hit["vol_ratio"]),
+            regime_info=s_regime_info, vol_ratio=float(hit["vol_ratio"]),
             timing_points=float(hit["timing_pts"]), net_rr_tp2=float(levels["net_rr_tp2"]),
-            cm=hit["cm"], side=side,
+            cm=hit["cm"], side=s_side,
         )
-        score = max(0, min(100, base_score + intel_delta))
-        if score < 65:
+        score = max(0, min(100, base_score + s_intel_delta))
+        if score < (60 if _is4h_s else 65):
             continue
-        tier = "STRONG" if (score >= 78 and regime == "STRONG_TREND" and float(hit["vol_ratio"]) >= 1.2 and float(levels["net_rr_tp2"]) >= 2.0) else "PRACTICE"
+        tier = "STRONG" if (score >= 78 and s_regime == "STRONG_TREND" and float(hit["vol_ratio"]) >= 1.2 and float(levels["net_rr_tp2"]) >= 2.0) else "PRACTICE"
         expires_at = (datetime.fromtimestamp(ref_ms / 1000.0, tz=timezone.utc) + timedelta(seconds=SIGNAL_TTL_SECONDS)).isoformat(timespec="seconds")
         cand = {
-            "symbol": sym, "side": side, "timeframe": tf_lbl, "exec_mode": str(strat.get("exec_mode") or "TAKER").upper(), "tier": tier, "score": int(score),
+            "symbol": sym, "side": s_side, "timeframe": tf_lbl, "exec_mode": str(strat.get("exec_mode") or "TAKER").upper(), "tier": tier, "score": int(score),
             "entry_low": levels["entry_low"], "entry_high": levels["entry_high"],
             "stop_loss": levels["stop_loss"], "tp1": levels["tp1"], "tp2": levels["tp2"],
             "rr": levels["rr"], "expires_at": expires_at,
             "strategy_name": strat_name, "technique_name": technique,
             "base_strategy": base_name, "params": dict(params),
-            "regime": regime, "rules_matched": list(hit["rules"]) + list(intel_tags),
+            "regime": s_regime, "rules_matched": list(hit["rules"]) + list(s_intel_tags),
             "score_breakdown": {
-                **breakdown, "intel_delta": intel_delta, "intel_tags": intel_tags,
+                **breakdown, "intel_delta": s_intel_delta, "intel_tags": s_intel_tags,
                 "net_rr_tp2": levels["net_rr_tp2"], "stop_dist_pct": levels["stop_dist_pct"],
-                "adx_1h": regime_info["adx_1h"], "volume_ratio": round(float(hit["vol_ratio"]), 3),
+                "adx_1h": s_regime_info["adx_1h"], "volume_ratio": round(float(hit["vol_ratio"]), 3),
             },
         }
         if best is None or cand["score"] > best["score"]:
@@ -851,6 +919,7 @@ def persist_signal(
     signal: dict[str, Any],
     *,
     time_machine: dict[str, Any] | None = None,
+    allow_fast_track: bool = False,
 ) -> int:
     """Insert a signal strictly respecting A/B isolation (rejects PRACTICE for Account B)."""
     acct = account_id.upper().strip()
@@ -861,7 +930,7 @@ def persist_signal(
     if tier not in {"STRONG", "PRACTICE"}:
         raise ValueError(f"Invalid signal tier: {tier!r}")
 
-    if acct == "B" and tier != "STRONG":
+    if acct == "B" and tier != "STRONG" and not allow_fast_track:
         raise ValueError("Account B accepts STRONG signals only; PRACTICE signals are rejected.")
 
     created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")

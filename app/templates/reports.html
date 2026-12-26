@@ -1,67 +1,302 @@
 {% extends "base.html" %}
-{% block title %}Reports & History — Zero Money Trading Terminal{% endblock %}
+{% block title %}Daily Reports — Zero Money Trading Terminal{% endblock %}
 {% block mobile_title %}Reports{% endblock %}
 {% block page_title %}Daily Reports{% endblock %}
 
 {% block content %}
-<div x-data="reportsPage()" x-init="load()" class="stagger space-y-5">
-  <section class="flex flex-wrap items-center justify-between gap-3 no-print">
-    <div class="seg">
-      <button type="button" class="seg-b" :class="acc === '' ? 'on on-gold' : ''" @click="acc=''; load()">Both</button>
-      <button type="button" class="seg-b" :class="acc === 'A' ? 'on on-profit' : ''" @click="acc='A'; load()">Account A</button>
-      <button type="button" class="seg-b" :class="acc === 'B' ? 'on on-gold' : ''" @click="acc='B'; load()">Account B</button>
+<div x-data="reportsPage()" x-init="boot()" class="stagger space-y-5">
+
+  <!-- ============ Controls: day tabs · date picker · account switch ============ -->
+  <section class="no-print space-y-3">
+    <div class="flex flex-wrap items-center gap-2.5">
+      <div class="seg" role="tablist" aria-label="Report day">
+        <button type="button" role="tab" class="seg-b" :class="day === 'today' ? 'on on-gold' : ''" @click="setDay('today')">Today</button>
+        <button type="button" role="tab" class="seg-b" :class="day === 'yesterday' ? 'on on-gold' : ''" @click="setDay('yesterday')">Yesterday</button>
+      </div>
+
+      <label class="inline-flex">
+        <span class="sr-only">Pick a date (Pakistan time)</span>
+        <select class="zr-select" :class="pickVal ? 'on' : ''" :value="pickVal" @change="pickDate($event.target.value)" aria-label="Pick a date (PKT)">
+          <option value="">Pick date (PKT)…</option>
+          <template x-for="d in dates" :key="d"><option :value="d" :selected="d === pickVal" x-text="dateLabel(d)"></option></template>
+        </select>
+      </label>
+
+      <div class="seg" role="tablist" aria-label="Account">
+        <button type="button" role="tab" class="seg-b" :class="acc === '' ? 'on on-gold' : ''" @click="setAcc('')">Both</button>
+        <button type="button" role="tab" class="seg-b" :class="acc === 'A' ? 'on on-profit' : ''" @click="setAcc('A')">Account A</button>
+        <button type="button" role="tab" class="seg-b" :class="acc === 'B' ? 'on on-gold' : ''" @click="setAcc('B')">Account B</button>
+      </div>
+
+      <div class="flex-1"></div>
+      <button type="button" class="btn btn-sm" @click="load()" :disabled="busy" aria-label="Refresh report"><span :class="busy ? 'spin inline-flex' : 'inline-flex'"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i></span><span class="hidden sm:inline">Refresh</span></button>
+      <button type="button" onclick="window.print()" class="btn btn-sm"><i data-lucide="file-text" class="w-3.5 h-3.5"></i><span class="hidden sm:inline">Save / Print PDF</span></button>
     </div>
-    <button type="button" onclick="window.print()" class="btn"><i data-lucide="file-text" class="w-4 h-4"></i>Save / Print PDF</button>
+
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11.5px] t-muted">
+      <span class="chip chip-gold" title="All times on this page are Pakistan Standard Time"><i data-lucide="clock" class="w-3 h-3"></i>All times in PKT · Asia/Karachi (UTC+5)</span>
+      <span class="num" x-show="loaded" x-text="'1 USD = Rs ' + ZM.fmtNum(data.usd_pkr_rate, 2)"></span>
+      <span class="num" x-show="updated" x-text="'Updated ' + updated + ' PKT'"></span>
+    </div>
   </section>
 
-  <div x-show="loaded && reports.length === 0" x-cloak class="card p-12 text-center">
-    <div class="mx-auto mb-4 w-14 h-14 rounded-2xl grid place-items-center float" style="background:rgb(var(--c-gold)/.12);border:1px solid rgb(var(--c-gold)/.3)"><i data-lucide="bar-chart-3" class="w-6 h-6 gold"></i></div>
-    <div class="text-[13px] t-muted max-w-sm mx-auto">Daily Midnight (12:00 AM PKT) reports appear here automatically after each day closes.</div>
+  <!-- ============ Loading / error / empty ============ -->
+  <div x-show="!loaded && !failed" class="space-y-3">
+    <div class="card skel" style="height:120px"></div>
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3"><template x-for="i in 4" :key="i"><div class="card skel" style="height:92px"></div></template></div>
   </div>
-  <div x-show="!loaded" class="grid grid-cols-1 lg:grid-cols-2 gap-4"><template x-for="i in 2" :key="i"><div class="card skel" style="height:300px"></div></template></div>
+  <div x-show="failed" x-cloak class="card p-8 text-center">
+    <div class="text-[13px] t-muted">Could not load this report. Check the date and try again.</div>
+    <button type="button" class="btn btn-sm mt-3" @click="setDay('today')">Back to Today</button>
+  </div>
+  <div x-show="loaded && !failed && accts.length === 0" x-cloak class="card p-10 text-center text-[13px] t-muted">No account data is available for this selection.</div>
 
-  <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-    <template x-for="rep in reports" :key="rep.report_date + '-' + rep.account_id">
-      <article :class="rep.summary.net_pnl_usdt >= 0 ? 'glow-up' : 'glow-down'" class="spot p-5 md:p-6 space-y-5">
-        <div class="flex items-start justify-between gap-3 relative" style="z-index:1">
-          <div>
-            <div class="flex items-center gap-2"><span class="badge-acc" :class="rep.account_id" x-text="rep.account_id"></span><span class="eyebrow" x-text="'Account ' + rep.account_id"></span></div>
-            <h3 class="h-title mt-2 text-[17px] font-semibold num" x-text="rep.report_date + ' · Midnight PKT'"></h3>
+  <!-- ============ Everything below needs data ============ -->
+  <div x-show="loaded && !failed && accts.length > 0" x-cloak class="space-y-5" :style="busy ? 'opacity:.6;transition:opacity .2s' : ''">
+
+    <!-- Day heading -->
+    <div class="flex flex-wrap items-end justify-between gap-2">
+      <div>
+        <div class="eyebrow" x-text="isToday ? 'Live · day in progress' : 'Day report'"></div>
+        <h2 class="h-title text-[20px] md:text-[24px] font-semibold mt-0.5" x-text="label"></h2>
+      </div>
+      <span class="chip chip-lg" :class="isToday ? 'chip-up' : ''"><span class="pulse" x-show="isToday && !mobPhone"></span><span x-text="isToday ? 'TODAY · PKT' : 'CLOSED DAY · PKT'"></span></span>
+    </div>
+
+    <!-- Account strip -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+      <template x-for="a in accts" :key="a.account_id">
+        <div class="zr-acct">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="badge-acc" :class="a.account_id" x-text="a.account_id"></span>
+            <div class="min-w-0">
+              <div class="text-[12.5px] font-semibold t-head" x-text="'Account ' + a.account_id"></div>
+              <div class="text-[11px] t-muted num" x-text="'Equity $' + ZM.fmtNum(a.equity, 2) + ' · ' + ZM.fmtPkr(a.equity_pkr)"></div>
+            </div>
           </div>
-          <div class="text-right num">
-            <div class="disp text-[26px] font-semibold" :class="ZM.cls(rep.summary.net_pnl_usdt)" x-text="ZM.fmtSigned(rep.summary.net_pnl_usdt, 2)"></div>
-            <div class="text-[11px] t-muted"><span>USDT · </span><span x-text="ZM.fmtPkr(rep.summary.net_pnl_pkr)"></span></div>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-3 gap-2.5 relative" style="z-index:1">
-          <div class="tile text-center"><span class="lbl">Trades</span><div class="v num" x-text="rep.summary.total_trades"></div></div>
-          <div class="tile text-center"><span class="lbl">Wins / Losses</span><div class="v num"><span class="up" x-text="rep.summary.wins"></span> / <span class="down" x-text="rep.summary.losses"></span></div></div>
-          <div class="tile text-center"><span class="lbl">Profit factor</span><div class="v num" x-text="ZM.fmtNum(rep.summary.profit_factor, 2)"></div></div>
-        </div>
-
-        <div class="relative" style="z-index:1" x-show="rep.summary.total_trades > 0">
-          <div class="flex justify-between lbl mb-1.5"><span>Win / loss split</span><span class="num" x-text="Math.round(ZM.pct(rep.summary.wins, rep.summary.total_trades)) + '% wins'"></span></div>
-          <div class="meter"><i :style="'width:' + ZM.pct(rep.summary.wins, rep.summary.total_trades) + '%'"></i></div>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 relative" style="z-index:1">
-          <div class="tile" style="border-left:3px solid rgb(var(--c-profit))">
-            <div class="eyebrow up">Best trade</div>
-            <div x-show="rep.summary.best_trade" class="mt-1.5"><div class="num font-bold t-head text-[13px]" x-text="(rep.summary.best_trade && rep.summary.best_trade.symbol) + ' ' + ZM.fmtSigned(rep.summary.best_trade && rep.summary.best_trade.realized_pnl, 2)"></div><div class="text-[11px] t-muted mt-0.5" x-text="rep.summary.best_trade && rep.summary.best_trade.reason"></div></div>
-            <div x-show="!rep.summary.best_trade" class="mt-1.5 t-muted">—</div>
-          </div>
-          <div class="tile" style="border-left:3px solid rgb(var(--c-loss))">
-            <div class="eyebrow down">Worst trade</div>
-            <div x-show="rep.summary.worst_trade" class="mt-1.5"><div class="num font-bold t-head text-[13px]" x-text="(rep.summary.worst_trade && rep.summary.worst_trade.symbol) + ' ' + ZM.fmtSigned(rep.summary.worst_trade && rep.summary.worst_trade.realized_pnl, 2)"></div><div class="text-[11px] t-muted mt-0.5" x-text="rep.summary.worst_trade && rep.summary.worst_trade.reason"></div></div>
-            <div x-show="!rep.summary.worst_trade" class="mt-1.5 t-muted">—</div>
+          <div class="flex items-center gap-2 flex-wrap justify-end">
+            <span class="chip num" :class="cls(a.summary.realized_pnl) === 'up' ? 'chip-up' : (cls(a.summary.realized_pnl) === 'down' ? 'chip-down' : '')" x-text="'Day ' + usdS(a.summary.realized_pnl)"></span>
+            <span class="chip num" x-text="a.summary.closed_count + ' closed · ' + a.summary.open_count + ' open / max ' + a.max_open_trades"></span>
+            <span class="chip chip-gold" x-show="pausedNow(a)" x-text="'Paused until ' + hm(a.paused_until)"></span>
           </div>
         </div>
-        {% if user and user.role == 'OWNER' %}
-        <div x-show="rep.owner_details" class="text-[12px] pt-3 border-t hair relative" style="z-index:1"><strong class="gold">Owner Lesson:</strong> <span class="t-muted" x-text="rep.owner_details && rep.owner_details.key_lesson"></span></div>
-        {% endif %}
-      </article>
-    </template>
+      </template>
+    </div>
+
+    <!-- KPI cards -->
+    <div class="zr-kpis">
+      <div class="zr-kpi wide zr-hero" :class="sum.realized_pnl >= 0 ? 'glow-up' : 'glow-down'" style="border-radius:22px">
+        <span class="k-l">Net PnL · closed trades</span>
+        <div class="k-v num" :class="cls(sum.realized_pnl)" x-text="usdS(sum.realized_pnl)"></div>
+        <div class="k-s num text-[13px]" :class="cls(sum.realized_pnl)" x-text="rsS(sum.realized_pnl_pkr)"></div>
+      </div>
+      <div class="zr-kpi">
+        <span class="k-l">Closed / Open</span>
+        <div class="k-v num"><span x-text="sum.closed_count"></span><span class="t-muted"> / </span><span class="ice" x-text="sum.open_count"></span></div>
+        <div class="k-s" x-text="sum.breakeven ? sum.breakeven + ' breakeven' : 'trades on this day'"></div>
+      </div>
+      <div class="zr-kpi">
+        <span class="k-l">Wins / Losses</span>
+        <div class="k-v num zr-split"><span class="up" x-text="sum.wins"></span><span class="sl">/</span><span class="down" x-text="sum.losses"></span></div>
+        <div class="k-s num" x-text="winPct + '% win rate'"></div>
+        <div class="meter mt-2"><i :style="'width:' + winPct + '%'"></i></div>
+      </div>
+      <div class="zr-kpi">
+        <span class="k-l">Profit factor</span>
+        <div class="k-v num" x-text="ZM.fmtNum(sum.profit_factor, 2)"></div>
+        <div class="k-s" x-text="sum.profit_factor >= 99 ? 'No losing trades' : 'Gross win ÷ gross loss'"></div>
+      </div>
+      <div class="zr-kpi">
+        <span class="k-l">Total fees</span>
+        <div class="k-v num" x-text="'$' + usd(sum.total_fees)"></div>
+        <div class="k-s num" x-text="ZM.fmtPkr(sum.total_fees_pkr) + ' · closed + open'"></div>
+      </div>
+      <div class="zr-kpi">
+        <span class="k-l">Total funding</span>
+        <div class="k-v num" x-text="usdN(sum.total_funding)"></div>
+        <div class="k-s num" x-text="ZM.fmtPkr(sum.total_funding_pkr) + ' · closed + open'"></div>
+      </div>
+      <div class="zr-kpi">
+        <span class="k-l">Avg per trade</span>
+        <div class="k-v num" :class="cls(avg.usd)" x-text="usdS(avg.usd)"></div>
+        <div class="k-s num" x-text="rsS(avg.pkr) + ' · closed trades'"></div>
+      </div>
+      <div class="zr-kpi wide edge-up">
+        <span class="k-l up">Best trade</span>
+        <template x-if="sum.best_trade"><div>
+          <div class="mt-1.5 flex items-center gap-1.5 flex-wrap"><span class="num font-bold t-head text-[14px]" x-text="sum.best_trade.symbol"></span><span class="chip" :class="sum.best_trade.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="sum.best_trade.side"></span></div>
+          <div class="num font-semibold up text-[15px] mt-1" x-text="usdS(sum.best_trade.realized_pnl)"></div>
+          <div class="k-s num" x-text="rsS(sum.best_trade.realized_pnl_pkr)"></div>
+        </div></template>
+        <div x-show="!sum.best_trade" class="k-v t-muted">—</div>
+      </div>
+      <div class="zr-kpi wide edge-down">
+        <span class="k-l down">Worst trade</span>
+        <template x-if="sum.worst_trade"><div>
+          <div class="mt-1.5 flex items-center gap-1.5 flex-wrap"><span class="num font-bold t-head text-[14px]" x-text="sum.worst_trade.symbol"></span><span class="chip" :class="sum.worst_trade.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="sum.worst_trade.side"></span></div>
+          <div class="num font-semibold down text-[15px] mt-1" x-text="usdS(sum.worst_trade.realized_pnl)"></div>
+          <div class="k-s num" x-text="rsS(sum.worst_trade.realized_pnl_pkr)"></div>
+        </div></template>
+        <div x-show="!sum.worst_trade" class="k-v t-muted">—</div>
+      </div>
+    </div>
+
+    <!-- ============ Closed trades ============ -->
+    <section class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="h-title text-[16px] font-semibold">Closed trades <span class="num t-muted text-[13px] font-medium" x-text="'· ' + closed.length"></span></h3>
+        <span class="text-[11px] t-muted">Newest close first · PKT</span>
+      </div>
+
+      <div x-show="closed.length === 0" class="card p-10 text-center text-[13px] t-muted" x-text="'No trades closed on ' + label + '.'"></div>
+
+      <!-- Desktop table (one DOM tree only: cards below replace it on narrow screens) -->
+      <template x-if="!mob && closed.length > 0">
+        <div class="card zr-tw">
+          <table class="zr-tbl">
+            <thead><tr>
+              <th>Coin</th>
+              <th>Open → Close (PKT)</th>
+              <th>Duration</th>
+              <th class="r">Entry → Exit</th>
+              <th class="r">Fees</th>
+              <th class="r">Funding</th>
+              <th>Exit reason</th>
+              {% if user and user.role == 'OWNER' %}<th>Owner</th>{% endif %}
+              <th class="r">Net PnL</th>
+            </tr></thead>
+            <tbody>
+              <template x-for="t in closed" :key="t.id">
+                <tr>
+                  <td class="nw"><div class="flex items-center gap-2"><span class="badge-acc" :class="t.account_id" x-text="t.account_id"></span><a :href="'/coin/' + t.symbol" class="num zr-sym" x-text="t.symbol"></a></div><div class="mt-1.5"><span class="chip" :class="t.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="t.side"></span></div></td>
+                  <td class="num nw"><div x-text="pkt(t.opened_at)"></div><div class="t-muted" x-text="'→ ' + pkt(t.closed_at)"></div></td>
+                  <td class="num nw" x-text="dur(t.duration_minutes)"></td>
+                  <td class="num nw r"><div x-text="ZM.fmtPrice(t.entry_price)"></div><div class="t-muted" x-text="'→ ' + ZM.fmtPrice(t.exit_price)"></div></td>
+                  <td class="num nw r"><div x-text="'$' + usd(t.fees_paid)"></div><div class="t-muted text-[10.5px]" x-text="ZM.fmtPkr(t.fees_paid_pkr)"></div></td>
+                  <td class="num nw r"><div x-text="usdN(t.funding_paid)"></div><div class="t-muted text-[10.5px]" x-text="ZM.fmtPkr(t.funding_paid_pkr)"></div></td>
+                  <td><span class="chip" :class="reasonCls(t)" x-text="reason(t.exit_reason)"></span><div class="zr-why" x-show="t.exit_explanation" x-text="t.exit_explanation"></div></td>
+                  {% if user and user.role == 'OWNER' %}
+                  <td class="nw"><template x-if="t.owner_details"><div>
+                    <div class="num text-[11px] t-head truncate-1" style="max-width:190px" x-text="t.owner_details.strategy_name || '—'"></div>
+                    <div class="flex items-center gap-1.5 mt-1.5"><span class="chip" :class="t.owner_details.exec_mode === 'MAKER' ? 'chip-ice' : 'chip-gold'" x-text="t.owner_details.exec_mode"></span><span class="chip" x-show="t.owner_details.auditor_grade" x-text="'Grade ' + t.owner_details.auditor_grade"></span></div>
+                  </div></template></td>
+                  {% endif %}
+                  <td class="num nw r"><div class="font-bold text-[13px]" :class="cls(t.realized_pnl)" x-text="usdS(t.realized_pnl)"></div><div class="text-[10.5px]" :class="cls(t.realized_pnl)" x-text="rsS(t.realized_pnl_pkr)"></div></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </template>
+
+      <!-- Phone / tablet cards: solid, zero blur -->
+      <template x-if="mob && closed.length > 0">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <template x-for="t in closed" :key="t.id">
+            <article class="zr-card" :class="t.realized_pnl >= 0 ? 'is-up' : 'is-down'">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap"><span class="badge-acc" :class="t.account_id" x-text="t.account_id"></span><a :href="'/coin/' + t.symbol" class="num zr-sym" x-text="t.symbol"></a><span class="chip" :class="t.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="t.side"></span></div>
+                  <div class="num text-[11px] t-muted mt-1.5" x-text="pkt(t.opened_at) + ' → ' + pkt(t.closed_at)"></div>
+                </div>
+                <div class="text-right num flex-none">
+                  <div class="font-bold text-[16px]" :class="cls(t.realized_pnl)" x-text="usdS(t.realized_pnl)"></div>
+                  <div class="text-[11px]" :class="cls(t.realized_pnl)" x-text="rsS(t.realized_pnl_pkr)"></div>
+                </div>
+              </div>
+              <div class="mt-2.5 flex items-center gap-2 flex-wrap"><span class="chip" :class="reasonCls(t)" x-text="reason(t.exit_reason)"></span><span class="chip num" x-text="'Held ' + dur(t.duration_minutes)"></span></div>
+              <div class="zr-why" style="max-width:none" x-show="t.exit_explanation" x-text="t.exit_explanation"></div>
+              <div class="zr-cells num">
+                <div><span class="lbl">Entry → Exit</span><div class="cv" x-text="ZM.fmtPrice(t.entry_price) + ' → ' + ZM.fmtPrice(t.exit_price)"></div></div>
+                <div><span class="lbl">Fees / Funding</span><div class="cv" x-text="'$' + usd(t.fees_paid) + ' / ' + usdN(t.funding_paid)"></div></div>
+              </div>
+              {% if user and user.role == 'OWNER' %}
+              <template x-if="t.owner_details"><div class="zr-tags">
+                <span class="num text-[11px] t-head truncate-1" style="max-width:100%" x-text="t.owner_details.strategy_name || '—'"></span>
+                <span class="chip" :class="t.owner_details.exec_mode === 'MAKER' ? 'chip-ice' : 'chip-gold'" x-text="t.owner_details.exec_mode"></span>
+                <span class="chip" x-show="t.owner_details.auditor_grade" x-text="'Grade ' + t.owner_details.auditor_grade"></span>
+              </div></template>
+              {% endif %}
+            </article>
+          </template>
+        </div>
+      </template>
+    </section>
+
+    <!-- ============ Currently open / partial ============ -->
+    <section class="space-y-3" x-show="open.length > 0 || isToday">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="h-title text-[16px] font-semibold">Currently open / partial <span class="num t-muted text-[13px] font-medium" x-text="'· ' + open.length"></span></h3>
+        <span class="text-[11px] t-muted" x-text="isToday ? 'All active positions right now' : 'Opened on this day and still active'"></span>
+      </div>
+      <div x-show="open.length === 0" class="card p-8 text-center text-[13px] t-muted">No active trades right now.</div>
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+        <template x-for="t in open" :key="t.id">
+          <article class="zr-card is-open">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap"><span class="badge-acc" :class="t.account_id" x-text="t.account_id"></span><a :href="'/coin/' + t.symbol" class="num zr-sym" x-text="t.symbol"></a><span class="chip" :class="t.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="t.side"></span><span class="chip" :class="t.status === 'PARTIAL' ? 'chip-gold' : 'chip-ice'" x-text="t.status"></span></div>
+                <div class="num text-[11px] t-muted mt-1.5" x-text="'Opened ' + pkt(t.opened_at) + ' PKT · ' + dur(t.duration_minutes)"></div>
+              </div>
+              <div class="text-right num flex-none">
+                <div class="text-[10px] t-muted uppercase tracking-wider">Banked</div>
+                <div class="font-bold text-[14px]" :class="cls(t.realized_pnl)" x-text="usdS(t.realized_pnl)"></div>
+                <div class="text-[10.5px]" :class="cls(t.realized_pnl)" x-text="rsS(t.realized_pnl_pkr)"></div>
+              </div>
+            </div>
+            <div class="mt-2.5 flex items-center gap-2 flex-wrap">
+              <span class="chip chip-gold" x-show="t.profit_locked">Profit locked</span>
+              <span class="chip num" x-text="'Qty ' + qty(t.remaining_qty) + ' / ' + qty(t.qty)"></span>
+            </div>
+            <div class="zr-cells num">
+              <div><span class="lbl">Entry</span><div class="cv" x-text="ZM.fmtPrice(t.entry_price)"></div></div>
+              <div><span class="lbl">Stop loss</span><div class="cv down" x-text="ZM.fmtPrice(t.stop_loss)"></div></div>
+              <div><span class="lbl">TP1 / TP2</span><div class="cv up" x-text="ZM.fmtPrice(t.tp1) + ' / ' + ZM.fmtPrice(t.tp2)"></div></div>
+              <div><span class="lbl">Fees / Funding</span><div class="cv" x-text="'$' + usd(t.fees_paid) + ' / ' + usdN(t.funding_paid)"></div></div>
+            </div>
+            {% if user and user.role == 'OWNER' %}
+            <template x-if="t.owner_details"><div class="zr-tags">
+              <span class="num text-[11px] t-head truncate-1" style="max-width:100%" x-text="t.owner_details.strategy_name || '—'"></span>
+              <span class="chip" :class="t.owner_details.exec_mode === 'MAKER' ? 'chip-ice' : 'chip-gold'" x-text="t.owner_details.exec_mode"></span>
+              <span class="chip" x-show="t.owner_details.auditor_grade" x-text="'Grade ' + t.owner_details.auditor_grade"></span>
+            </div></template>
+            {% endif %}
+          </article>
+        </template>
+      </div>
+    </section>
+  </div>
+
+  <!-- ============ Midnight archives (collapsible, lazy-loaded) ============ -->
+  <section class="card no-print overflow-hidden">
+    <button type="button" class="zr-fold" @click="toggleArch()" :aria-expanded="archOpen">
+      <span class="flex items-center gap-3 min-w-0">
+        <span class="w-9 h-9 rounded-xl grid place-items-center flex-none" style="background:rgb(var(--c-gold)/.12);border:1px solid rgb(var(--c-gold)/.3)"><i data-lucide="archive" class="w-4 h-4 gold"></i></span>
+        <span class="min-w-0"><span class="block text-[14px] font-semibold t-head">Midnight Archives</span><span class="block text-[11.5px] t-muted">Frozen 12:00 AM PKT snapshots of past days</span></span>
+      </span>
+      <span class="rot-s31 t-muted" :class="archOpen ? 'open' : ''"><i data-lucide="chevron-down" class="w-5 h-5"></i></span>
+    </button>
+    <div x-show="archOpen" x-cloak class="px-3 pb-3 md:px-4 md:pb-4 space-y-2">
+      <div x-show="archBusy && arch.length === 0" class="space-y-2"><template x-for="i in 3" :key="i"><div class="skel" style="height:56px"></div></template></div>
+      <div x-show="archLoaded && arch.length === 0" class="py-8 text-center text-[13px] t-muted">Midnight (12:00 AM PKT) snapshots appear here automatically after each day closes.</div>
+      <template x-for="rep in arch" :key="rep.report_date + '-' + rep.account_id">
+        <div class="zr-arch">
+          <div class="flex items-center gap-2 min-w-0"><span class="badge-acc" :class="rep.account_id" x-text="rep.account_id"></span><span class="num text-[12.5px] font-semibold t-head" x-text="rep.report_date"></span></div>
+          <div class="num text-right md:text-left"><span class="font-bold text-[13px]" :class="cls(rep.summary.net_pnl_usdt)" x-text="usdS(rep.summary.net_pnl_usdt)"></span><span class="text-[11px] t-muted" x-text="' · ' + rsS(rep.summary.net_pnl_pkr)"></span></div>
+          <div class="num text-[11.5px] t-muted"><span x-text="(rep.summary.total_trades || 0) + ' trades · '"></span><span class="up" x-text="rep.summary.wins || 0"></span> / <span class="down" x-text="rep.summary.losses || 0"></span></div>
+          <div class="num text-[11.5px] text-right md:text-left t-muted" x-text="'PF ' + ZM.fmtNum(rep.summary.profit_factor, 2)"></div>
+          <div class="num text-[11px] t-muted col-span-2 md:col-span-1">
+            <span x-show="rep.summary.best_trade"><span class="up" x-text="'▲ ' + (rep.summary.best_trade && rep.summary.best_trade.symbol)"></span> </span>
+            <span x-show="rep.summary.worst_trade"><span class="down" x-text="'▼ ' + (rep.summary.worst_trade && rep.summary.worst_trade.symbol)"></span></span>
+          </div>
+          <button type="button" class="btn btn-sm col-span-2 md:col-span-1" @click="setDay(rep.report_date); window.scrollTo(0, 0)">Open day</button>
+          {% if user and user.role == 'OWNER' %}
+          <div x-show="rep.owner_details && rep.owner_details.key_lesson" class="col-span-2 md:col-span-6 text-[12px] pt-2 border-t hair"><strong class="gold">Owner Lesson:</strong> <span class="t-muted" x-text="rep.owner_details && rep.owner_details.key_lesson"></span></div>
+          {% endif %}
+        </div>
+      </template>
+      <div class="pt-1 text-center" x-show="arch.length >= archLimit && archLimit < 90"><button type="button" class="btn btn-sm" @click="archLimit = Math.min(90, archLimit + 30); loadArch()">Show older snapshots</button></div>
+    </div>
   </section>
 </div>
 {% endblock %}
@@ -69,15 +304,151 @@
 {% block scripts %}
 <script>
   function reportsPage() {
+    /* Cached formatters: constructing Intl objects per row is slow on phones. */
+    const TZ = "Asia/Karachi";
+    const fDay = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, day: "2-digit", month: "short" });
+    const fTime = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    const fSec = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+    const fLong = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long", day: "numeric", month: "short", year: "numeric" });
+    const fShort = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" });
+    const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+    const parse = (iso) => {
+      if (!iso) return null;
+      let s = String(iso).trim().replace(" ", "T");
+      if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(s)) s += "Z";
+      const d = new Date(s);
+      return isNaN(d.getTime()) ? null : d;
+    };
+    const ymd = (s) => { const p = String(s).split("-").map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2])); };
+    const blank = () => ({ closed_count: 0, open_count: 0, wins: 0, losses: 0, breakeven: 0, win_rate: 0, profit_factor: 0, realized_pnl: 0, realized_pnl_pkr: 0, total_fees: 0, total_fees_pkr: 0, total_funding: 0, total_funding_pkr: 0, best_trade: null, worst_trade: null });
+    const mqNarrow = window.matchMedia ? window.matchMedia("(max-width: 1023px)") : null;
+    const mqPhone = window.matchMedia ? window.matchMedia("(max-width: 768px)") : null;
+
     return {
-      acc: "", reports: [], loaded: false,
-      async load() {
-        const url = {% if user and user.role == 'OWNER' %}"/api/owner/reports"{% else %}"/api/reports"{% endif %};
-        const q = this.acc ? ("?account_id=" + this.acc) : "";
-        const d = await ZM.get(url + q);
-        if (d) this.reports = d.reports || [];
-        this.loaded = true;
+      day: "today", acc: "", data: { usd_pkr_rate: 0 }, dates: [], accts: [], closed: [], open: [], sum: blank(),
+      label: "", isToday: true, winPct: 0, updated: "", avg: { usd: 0, pkr: 0 },
+      loaded: false, failed: false, busy: false, seq: 0,
+      mob: mqNarrow ? mqNarrow.matches : false, mobPhone: mqPhone ? mqPhone.matches : false,
+      arch: [], archOpen: false, archLoaded: false, archBusy: false, archLimit: 14,
+
+      boot() {
+        /* One passive media-query listener each; no scroll/resize/mutation watchers. */
+        if (mqNarrow) { const f = (e) => { this.mob = e.matches; }; mqNarrow.addEventListener ? mqNarrow.addEventListener("change", f) : mqNarrow.addListener(f); }
+        if (mqPhone) { const g = (e) => { this.mobPhone = e.matches; }; mqPhone.addEventListener ? mqPhone.addEventListener("change", g) : mqPhone.addListener(g); }
+        this.load();
+        /* Phones: no background polling at all (pull the Refresh button). Desktop: gentle, visibility-aware 60s refresh of "today" only. */
+        if (!this.mobPhone) ZM.poll(() => { if (this.isToday && !this.busy) this.load(true); }, 60000);
       },
+
+      /* ---------- data ---------- */
+      get pickVal() { return (this.day !== "today" && this.day !== "yesterday") ? this.day : ""; },
+      setDay(d) { if (d !== this.day) { this.day = d; this.load(); } },
+      pickDate(v) {
+        if (!v) return;
+        const today = this.data.today_pkt;
+        if (today && v === today) { this.setDay("today"); return; }
+        if (today && v === this.shiftDay(today, -1)) { this.setDay("yesterday"); return; }
+        this.setDay(v);
+      },
+      shiftDay(ds, n) { const d = ymd(ds); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); },
+      setAcc(a) { if (a !== this.acc) { this.acc = a; this.load(); if (this.archOpen) this.loadArch(); } },
+
+      async load(silent) {
+        const my = ++this.seq;
+        if (!silent) this.busy = true;
+        let url = "/api/reports/daily?day=" + encodeURIComponent(this.day);
+        if (this.acc) url += "&account_id=" + this.acc;
+        const d = await ZM.get(url);
+        if (my !== this.seq) return;
+        if (d && d.accounts) {
+          this.data = d;
+          this.dates = Array.isArray(d.available_dates) ? d.available_dates : [];
+          this.derive(d);
+          this.failed = false;
+          this.updated = fSec.format(new Date());
+        } else if (!silent) {
+          this.failed = true;
+        }
+        this.loaded = true;
+        this.busy = false;
+      },
+
+      derive(d) {
+        const accts = ["A", "B"].map((k) => d.accounts[k]).filter(Boolean);
+        const closed = [], open = [];
+        for (const a of accts) { closed.push(...(a.closed_trades || [])); open.push(...(a.open_trades || [])); }
+        const ts = (x) => { const p = parse(x); return p ? p.getTime() : 0; };
+        closed.sort((x, y) => ts(y.closed_at) - ts(x.closed_at) || y.id - x.id);
+        open.sort((x, y) => ts(y.opened_at) - ts(x.opened_at) || y.id - x.id);
+
+        let s;
+        if (accts.length === 1) {
+          s = Object.assign(blank(), accts[0].summary);
+        } else {
+          s = blank();
+          let gp = 0, gl = 0;
+          for (const a of accts) {
+            const m = a.summary || {};
+            for (const k of ["closed_count", "open_count", "wins", "losses", "breakeven", "realized_pnl", "realized_pnl_pkr", "total_fees", "total_fees_pkr", "total_funding", "total_funding_pkr"]) s[k] += num(m[k]);
+            if (m.best_trade && (!s.best_trade || m.best_trade.realized_pnl > s.best_trade.realized_pnl)) s.best_trade = m.best_trade;
+            if (m.worst_trade && (!s.worst_trade || m.worst_trade.realized_pnl < s.worst_trade.realized_pnl)) s.worst_trade = m.worst_trade;
+          }
+          for (const t of closed) { const p = num(t.realized_pnl); if (p > 0) gp += p; else if (p < 0) gl -= p; }
+          s.profit_factor = gl > 0 ? Math.min(99, gp / gl) : (gp > 0 ? 99 : 0);
+          s.win_rate = s.closed_count ? s.wins / s.closed_count : 0;
+        }
+        this.accts = accts; this.closed = closed; this.open = open; this.sum = s;
+        this.winPct = Math.round(num(s.win_rate) * 100);
+        this.avg = s.closed_count ? { usd: num(s.realized_pnl) / s.closed_count, pkr: num(s.realized_pnl_pkr) / s.closed_count } : { usd: 0, pkr: 0 };
+        this.isToday = d.date === d.today_pkt;
+        this.label = this.dateLabel(d.date, true);
+      },
+
+      /* ---------- archives (lazy: only fetched when opened) ---------- */
+      toggleArch() { this.archOpen = !this.archOpen; if (this.archOpen && !this.archLoaded) this.loadArch(); },
+      async loadArch() {
+        this.archBusy = true;
+        const url = {% if user and user.role == 'OWNER' %}"/api/owner/reports"{% else %}"/api/reports"{% endif %};
+        const q = new URLSearchParams({ limit: String(this.archLimit) });
+        if (this.acc) q.set("account_id", this.acc);
+        const d = await ZM.get(url + "?" + q.toString());
+        if (d) this.arch = d.reports || [];
+        this.archLoaded = true;
+        this.archBusy = false;
+      },
+
+      /* ---------- formatting ---------- */
+      dateLabel(ds, long) {
+        try {
+          const base = (long ? fLong : fShort).format(ymd(ds));
+          if (long) return base;
+          const t = this.data.today_pkt;
+          if (t && ds === t) return base + " · Today";
+          if (t && ds === this.shiftDay(t, -1)) return base + " · Yesterday";
+          return base;
+        } catch (_) { return ds; }
+      },
+      pkt(iso) { const d = parse(iso); return d ? fDay.format(d) + " " + fTime.format(d) : "—"; },
+      hm(iso) { const d = parse(iso); return d ? fTime.format(d) : "—"; },
+      dur(min) {
+        if (min === null || min === undefined || !Number.isFinite(Number(min))) return "—";
+        const m = Math.round(Number(min));
+        if (m < 1) return "<1m";
+        if (m < 60) return m + "m";
+        const h = Math.floor(m / 60), r = m % 60;
+        if (h < 24) return h + "h " + r + "m";
+        return Math.floor(h / 24) + "d " + (h % 24) + "h";
+      },
+      dec(v) { const a = Math.abs(num(v)); return a === 0 || a >= 0.01 ? 2 : 4; },
+      usd(v) { return ZM.fmtNum(Math.abs(num(v)), this.dec(v)); },
+      usdN(v) { const n = num(v); return (n < 0 ? "−$" : "$") + this.usd(n); },
+      usdS(v) { const n = num(v); return (n > 0 ? "+$" : (n < 0 ? "−$" : "$")) + this.usd(n); },
+      rsS(v) { const n = num(v); return (n > 0 ? "+" : "") + ZM.fmtPkr(n); },
+      qty(v) { return num(v).toLocaleString("en-US", { maximumFractionDigits: 6 }); },
+      cls(v) { return ZM.cls(v); },
+      reason(r) { return r ? String(r).replace(/_/g, " ") : "CLOSED"; },
+      reasonCls(t) { const p = num(t.realized_pnl); return p > 0 ? "chip-up" : (p < 0 ? "chip-down" : "chip-gold"); },
+      pausedNow(a) { const d = parse(a && a.paused_until); return !!d && d.getTime() > Date.now(); },
     };
   }
 </script>
