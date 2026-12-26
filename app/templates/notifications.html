@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Notifications — Zero Money Trading Terminal{% endblock %}
+{% block title %}Notifications | Zero Money Trading Terminal{% endblock %}
 {% block mobile_title %}Alerts{% endblock %}
 {% block page_title %}Notifications{% endblock %}
 
@@ -35,7 +35,7 @@
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
         <div class="w-11 h-11 rounded-2xl grid place-items-center" style="background:rgb(var(--c-gold)/.13);border:1px solid rgb(var(--c-gold)/.32)"><i data-lucide="sliders-horizontal" class="w-5 h-5 gold"></i></div>
-        <div><h2 class="h-title text-[17px] font-semibold">Push preferences</h2><div class="text-[11.5px] t-muted">Choose exactly which alerts reach your phone &amp; browser.</div></div>
+        <div><h2 class="h-title text-[17px] font-semibold">Push preferences</h2><div class="text-[11.5px] t-muted">Choose which alerts reach your phone and browser.</div></div>
       </div>
       <span class="chip num" :class="saveState === 'err' ? 'chip-down' : (saveState === 'saved' ? 'chip-up' : '')" x-text="saveState === 'saving' ? 'Saving…' : (saveState === 'saved' ? 'Saved ✓' : (saveState === 'err' ? 'Not saved' : 'Auto-saves'))"></span>
     </div>
@@ -44,29 +44,29 @@
       <div class="pref-ico gold" style="width:44px;height:44px;border-radius:15px"><i data-lucide="bell-ring" class="w-5 h-5"></i></div>
       <div class="min-w-0 flex-1">
         <div class="font-semibold text-[15px] t-head" x-text="prefs.enabled ? 'Push notifications are ON' : 'Push notifications are OFF'"></div>
-        <div class="text-[12px] t-muted leading-snug">Master switch · enable / disable all push notifications at once.</div>
+        <div class="text-[12px] t-muted leading-snug">Master switch. Turn all push notifications on or off at once.</div>
       </div>
       <button type="button" role="switch" class="zsw zsw-lg" style="position:relative;z-index:10;cursor:pointer" :class="prefs.enabled ? 'on' : ''" :aria-checked="prefs.enabled ? 'true' : 'false'" aria-label="Enable or disable all push notifications" :disabled="masterSaving" @click="togglePref('enabled', 'Push notifications')"></button>
     </div>
 
-    <div x-show="!prefs.enabled" x-cloak class="text-[12px] px-4 py-2.5 rounded-2xl gold" style="background:rgb(var(--c-gold)/.1);border:1px solid rgb(var(--c-gold)/.28)">Master switch is off &mdash; no push alerts will be sent, whatever the toggles below say.</div>
+    <div x-show="!prefs.enabled" x-cloak class="text-[12px] px-4 py-2.5 rounded-2xl gold" style="background:rgb(var(--c-gold)/.1);border:1px solid rgb(var(--c-gold)/.28)">The master switch is off. No push alerts will be sent, whatever the toggles below say.</div>
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
       {{ prefrow('trade_opened', 'Trade Opened', 'A new paper position was opened.', 'rocket', '') }}
       {{ prefrow('trade_closed', 'Trade Closed', 'A position closed in profit or loss.', 'circle-check', '') }}
-      {{ prefrow('profit_locked', 'Profit Locked', 'Partial close + break-even stop engaged.', 'lock', 'gold') }}
-      {{ prefrow('signal_created', 'Signal Created', 'A fresh high-conviction signal appeared.', 'radar', '') }}
+      {{ prefrow('profit_locked', 'Profit Locked', 'Part of the trade closed and the stop moved to break-even.', 'lock', 'gold') }}
+      {{ prefrow('signal_created', 'Signal Created', 'A new signal appeared.', 'radar', '') }}
       {% if user and user.role == 'OWNER' %}
       {{ prefrow('signal_dismissed', 'Signal Dismissed', 'A signal expired or was rejected (Owner only).', 'x-circle', 'gold') }}
       {% endif %}
-      {{ prefrow('midnight_report', 'Midnight Daily Report', 'Dual-account summary at 12:00 AM PKT.', 'moon-star', '') }}
+      {{ prefrow('midnight_report', 'Midnight Daily Report', 'Summary for both accounts at 12:00 AM PKT.', 'moon-star', '') }}
       {{ prefrow('daily_limit', 'Daily Loss Limit / Cooldown', 'Risk limit hit or cooldown started.', 'shield-alert', 'gold') }}
     </div>
   </section>
 
   <div x-show="loaded && items.length === 0" x-cloak class="card p-12 text-center">
     <div class="mx-auto mb-4 w-14 h-14 rounded-2xl grid place-items-center float" style="background:rgb(var(--c-ice)/.12);border:1px solid rgb(var(--c-ice)/.3)"><i data-lucide="bell" class="w-6 h-6 ice"></i></div>
-    <div class="text-[13px] t-muted">No notifications yet. Trade opens, profit locks and closes will land here.</div>
+    <div class="text-[13px] t-muted">No notifications yet. Trade opens, profit locks, and closes will show up here.</div>
   </div>
 
   <section class="space-y-2.5">
@@ -142,7 +142,7 @@
           } else {
             this.prefs = prevAll;
             this.saveState = "err";
-            ZM.toast("Could not save " + label + " - try again", "err");
+            ZM.toast("Couldn't save " + label + ". Try again.", "err");
           }
         } catch (e) {
           console.error("togglePref failed:", e);
@@ -167,7 +167,7 @@
         await this.load();
       },
       async enablePush() {
-        try { await ZM.enablePush(); this.msg = "Phone/browser background push enabled!"; ZM.toast("Push notifications enabled"); }
+        try { await ZM.enablePush(); this.msg = "Push alerts are on for your phone and browser."; ZM.toast("Push notifications enabled"); }
         catch (e) { this.msg = e.message || "Could not enable push."; ZM.toast(this.msg, "err"); }
       },
     };

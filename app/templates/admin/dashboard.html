@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Admin Console — Zero Money Terminal{% endblock %}
+{% block title %}Admin Console | Zero Money Terminal{% endblock %}
 {% block mobile_title %}Admin{% endblock %}
 {% block page_title %}Hidden Admin Console{% endblock %}
 
@@ -18,8 +18,8 @@
       </div>
     </div>
     <div class="relative grid grid-cols-2 lg:grid-cols-4 gap-3" style="z-index:1">
-      <div class="tile"><span class="lbl">RAM used</span><div class="v num" x-text="sys.ram_used_mb != null ? (sys.ram_used_mb + ' / ' + sys.ram_total_mb + ' MB') : '—'"></div><div class="meter mt-2" :class="ramPct > 85 ? 'bad' : (ramPct > 65 ? 'warn' : '')"><i :style="'width:' + ramPct + '%'"></i></div></div>
-      <div class="tile"><span class="lbl">Disk free</span><div class="v num" x-text="sys.disk_free_gb != null ? (sys.disk_free_gb + ' GB') : '—'"></div></div>
+      <div class="tile"><span class="lbl">RAM used</span><div class="v num" x-text="sys.ram_used_mb != null ? (sys.ram_used_mb + ' / ' + sys.ram_total_mb + ' MB') : '-'"></div><div class="meter mt-2" :class="ramPct > 85 ? 'bad' : (ramPct > 65 ? 'warn' : '')"><i :style="'width:' + ramPct + '%'"></i></div></div>
+      <div class="tile"><span class="lbl">Disk free</span><div class="v num" x-text="sys.disk_free_gb != null ? (sys.disk_free_gb + ' GB') : '-'"></div></div>
       <div class="tile"><span class="lbl">Live WS / coins</span><div class="v num flex items-center gap-2"><span class="pulse" :class="sys.ws_connected ? '' : 'warn'"></span><span :class="sys.ws_connected ? 'up' : 'gold'" x-text="(sys.ws_connected ? 'ONLINE' : 'OFFLINE') + ' · ' + (sys.coins_count || 0)"></span></div></div>
       <div class="tile"><span class="lbl">Scheduler</span><div class="v num flex items-center gap-2"><span class="pulse" :class="sys.scheduler_running ? '' : 'warn'"></span><span :class="sys.scheduler_running ? 'up' : 'gold'" x-text="sys.scheduler_running ? 'RUNNING' : 'IDLE'"></span></div></div>
     </div>
@@ -48,7 +48,7 @@
 
     <!-- ===== Danger zone ===== -->
     <section class="glow-down spot p-5 md:p-6 space-y-4">
-      <div class="relative" style="z-index:1"><h2 class="h-title text-[16px] font-semibold down">Account reset controls</h2><p class="text-[11.5px] t-muted mt-1">A safety backup is taken automatically before any reset. You must type the confirmation phrase.</p></div>
+      <div class="relative" style="z-index:1"><h2 class="h-title text-[16px] font-semibold down">Account reset controls</h2><p class="text-[11.5px] t-muted mt-1">The terminal makes a safety backup before any reset. You'll need to type the confirmation phrase.</p></div>
       <div class="relative grid grid-cols-1 sm:grid-cols-3 gap-2.5" style="z-index:1">
         <button type="button" @click="resetAccounts('A')" class="btn btn-profit">Reset A (1,000)</button>
         <button type="button" @click="resetAccounts('B')" class="btn btn-on">Reset B (10)</button>
@@ -150,8 +150,8 @@
             <tr>
               <td class="num t-muted" x-text="ZM.fmtTime(l.created_at)"></td>
               <td class="num font-semibold ice" x-text="l.action"></td>
-              <td class="num" x-text="l.target || '—'"></td>
-              <td class="num t-muted" x-text="l.ip_address || '—'"></td>
+              <td class="num" x-text="l.target || '-'"></td>
+              <td class="num t-muted" x-text="l.ip_address || '-'"></td>
             </tr>
           </template>
         </tbody>
@@ -295,7 +295,7 @@
         const pwd = await this.ask({ title: "Reset password", body: `New password for ${v.email} (min 6 characters). Their old session is revoked.`, input: "password", placeholder: "New password", confirmText: "Reset password" });
         if (!pwd || pwd.length < 6) { if (pwd !== null) this.notify("Password must be at least 6 characters.", "err"); return; }
         await this.j(`viewers/${v.id}`, { method: "PATCH", headers: J, body: JSON.stringify({ password: pwd }) });
-        this.notify("Password reset & old session revoked.");
+        this.notify("Password reset. The old session was revoked.");
         await this.loadAll();
       },
       async deleteViewer(v) {
@@ -329,13 +329,13 @@
         if (!ok) { evt.target.value = ""; return; }
         const buf = await file.arrayBuffer();
         const r = await this.j("backups/restore", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: buf });
-        this.notify(r.ok ? "Backup restored cleanly!" : (r.data.detail || "Restore failed"), r.ok ? "ok" : "err");
+        this.notify(r.ok ? "Backup restored." : (r.data.detail || "Restore failed"), r.ok ? "ok" : "err");
         evt.target.value = "";
         await this.loadAll();
       },
       async triggerScan() {
         const r = await this.j("scan-now", { method: "POST" });
-        this.notify(r.ok ? "Background scan triggered!" : "Could not trigger scan.", r.ok ? "ok" : "err");
+        this.notify(r.ok ? "Scan started." : "Could not trigger scan.", r.ok ? "ok" : "err");
       },
       async testPush(acct) {
         const r = await this.j(`test-notification?account_id=${acct}`, { method: "POST" });

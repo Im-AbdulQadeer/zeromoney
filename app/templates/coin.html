@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ symbol }} — Zero Money Trading Terminal{% endblock %}
+{% block title %}{{ symbol }} | Zero Money Trading Terminal{% endblock %}
 {% block mobile_title %}{{ symbol }}{% endblock %}
 {% block page_title %}{{ symbol }}{% endblock %}
 {% block head_extra %}
@@ -30,10 +30,10 @@
       </div>
 
       <div class="flex items-center gap-4">
-        <div class="text-right hidden sm:block"><div class="eyebrow">AI score</div><div class="text-[11px] t-muted mt-0.5" x-text="(score || 0) >= 78 ? 'High conviction' : 'Developing'"></div></div>
+        <div class="text-right hidden sm:block"><div class="eyebrow">AI score</div><div class="text-[11px] t-muted mt-0.5" x-text="(score || 0) >= 78 ? 'Strong' : 'Developing'"></div></div>
         <div class="ring-wrap" style="width:62px;height:62px" :class="(score || 0) >= 78 ? 'up' : 'ice'">
           <svg class="rg" width="62" height="62" viewBox="0 0 40 40"><circle class="ring-bg" cx="20" cy="20" r="16" stroke-width="3.2"></circle><circle class="ring-fg" cx="20" cy="20" r="16" stroke="currentColor" stroke-width="3.2" :stroke-dasharray="ZM.ringDash(score)"></circle></svg>
-          <span class="ring-n text-[15px]" x-text="score !== null ? score : '—'"></span>
+          <span class="ring-n text-[15px]" x-text="score !== null ? score : '-'"></span>
         </div>
         <button type="button" @click="togglePin()" class="btn" :class="pinned ? 'btn-on' : ''" x-text="pinned ? '★ Following' : '☆ Follow'"></button>
       </div>
@@ -123,7 +123,7 @@
       </div>
       <div class="flex items-center justify-between gap-3 text-[11px] t-muted relative mt-auto" style="z-index:1">
         <span class="num flex items-center gap-1.5"><span class="pulse"></span>Live verdict · refreshed every 30s</span>
-        <span class="num" x-text="'AI score ' + (score !== null ? score : '—')"></span>
+        <span class="num" x-text="'AI score ' + (score !== null ? score : '-')"></span>
       </div>
     </section>
 
@@ -133,7 +133,7 @@
         <div><div class="eyebrow">Live position</div><h3 class="h-title text-[16px] font-semibold mt-1">Open trade on {{ symbol }}</h3></div>
         <span class="chip num" x-text="openTrades.length"></span>
       </div>
-      <div x-show="openTrades.length === 0" class="tile tile-roomy py-10 text-center text-[12.5px] t-muted leading-relaxed">No open trade on {{ symbol }} right now.<br>When the terminal opens a position it appears here with live PnL.</div>
+      <div x-show="openTrades.length === 0" class="tile tile-roomy py-10 text-center text-[12.5px] t-muted leading-relaxed">No open trade on {{ symbol }} right now.<br>When the terminal opens a position, it will show up here with live PnL.</div>
       <template x-for="t in openTrades" :key="t.id">
         <div :class="t.total_pnl >= 0 ? 'glow-up' : 'glow-down'" class="spot p-4 md:p-5 space-y-4">
           <div class="flex flex-wrap items-start justify-between gap-3 relative" style="z-index:1">
@@ -161,7 +161,7 @@
             <div class="tile tile-roomy"><span class="lbl">Target TP1</span><div class="v num up" x-text="ZM.fmtPrice(t.tp1)"></div></div>
             <div class="tile tile-roomy"><span class="lbl">Target TP2</span><div class="v num up" x-text="ZM.fmtPrice(t.tp2)"></div></div>
             <div class="tile tile-roomy"><span class="lbl">Opened</span><div class="v num" x-text="ZM.elapsedAgo(t.opened_at, $store.now.t)"></div></div>
-            <div class="tile tile-roomy sm:col-span-3"><span class="lbl">Expected close</span><div class="v num" title="AI prediction based on max hold; closes dynamically on market rules" x-text="'Expected close in ' + ZM.countdown(t.expected_close_at, $store.now.t) + ' (estimate)'"></div></div>
+            <div class="tile tile-roomy sm:col-span-3"><span class="lbl">Expected close</span><div class="v num" title="Estimate based on the maximum hold time. The actual close depends on the market." x-text="'Expected close in ' + ZM.countdown(t.expected_close_at, $store.now.t) + ' (estimate)'"></div></div>
           </div>
         </div>
       </template>
@@ -182,10 +182,10 @@
           </div>
           <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
             <div class="tile tile-roomy"><span class="lbl">Direction / score</span><div class="v num" :class="signal.side === 'LONG' ? 'up' : 'down'" x-text="signal.side + ' · ' + signal.score + '/100'"></div></div>
-            <div class="tile tile-roomy"><span class="lbl">Entry zone</span><div class="v num v-sm" x-text="ZM.fmtPrice(signal.entry_low) + ' – ' + ZM.fmtPrice(signal.entry_high)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Entry zone</span><div class="v num v-sm" x-text="ZM.fmtPrice(signal.entry_low) + ' to ' + ZM.fmtPrice(signal.entry_high)"></div></div>
             <div class="tile tile-roomy"><span class="lbl">Stop loss</span><div class="v num down" x-text="ZM.fmtPrice(signal.stop_loss)"></div></div>
             <div class="tile tile-roomy"><span class="lbl">TP1 / TP2</span><div class="v num up v-sm" x-text="ZM.fmtPrice(signal.tp1) + ' / ' + ZM.fmtPrice(signal.tp2)"></div></div>
-            <div class="tile tile-roomy"><span class="lbl">Risk : Reward</span><div class="v num" x-text="signal.rr != null ? ('1 : ' + ZM.fmtNum(signal.rr, 2)) : '—'"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Risk : Reward</span><div class="v num" x-text="signal.rr != null ? ('1 : ' + ZM.fmtNum(signal.rr, 2)) : '-'"></div></div>
             <div class="tile tile-roomy"><span class="lbl">Candle countdown</span><div class="v num gold" x-text="ZM.candleCountdown(signal.timeframe || interval, $store.now.t)"></div></div>
           </div>
         </div>

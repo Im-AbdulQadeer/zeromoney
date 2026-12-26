@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Quant Lab — Owner Console{% endblock %}
+{% block title %}Quant Lab | Owner Console{% endblock %}
 {% block mobile_title %}Quant Lab{% endblock %}
 {% block page_title %}Quant Lab &amp; Discovery{% endblock %}
 
@@ -20,7 +20,7 @@
     <div class="card p-5 space-y-2">
       <div class="eyebrow gold">Market Sentiment &amp; Funding</div>
       <div class="flex items-baseline gap-3">
-        <span class="text-2xl font-bold num t-head" x-text="intel.fear_greed != null ? intel.fear_greed + '/100' : '—'"></span>
+        <span class="text-2xl font-bold num t-head" x-text="intel.fear_greed != null ? intel.fear_greed + '/100' : '-'"></span>
         <span class="text-xs t-muted">Fear &amp; Greed</span>
         <span x-show="intel.fear_greed != null && intel.fear_greed <= 20" class="chip chip-gold">0.75× Risk</span>
       </div>
@@ -70,7 +70,7 @@
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h2 class="text-sm font-semibold t-head">Toxic Coin &amp; PKT Hour Blocklist</h2>
-        <p class="text-[11px] t-muted">Enforced live inside the signal pipeline. Auto-block stays OFF until you opt in.</p>
+        <p class="text-[11px] t-muted">Applied live to every signal. Auto-block stays off until you turn it on.</p>
       </div>
       <button type="button" @click="toggleAutoBlock()" class="btn btn-sm" :class="blocklist.auto_block_enabled ? 'btn-profit' : ''" x-text="blocklist.auto_block_enabled ? 'Auto-Block: ON' : 'Auto-Block: OFF'"></button>
     </div>
@@ -84,7 +84,7 @@
       <template x-for="sc in (diag.alerts?.sl_clusters || [])" :key="'sl'+sc">
         <span class="chip chip-down" x-text="'SL Cluster: ' + sc"></span>
       </template>
-      <span x-show="diag.alerts?.high_fee_drag" class="chip chip-gold">High Fee Drag (&gt;20%) — prefer MAKER 4h</span>
+      <span x-show="diag.alerts?.high_fee_drag" class="chip chip-gold">High Fee Drag (&gt;20%): prefer MAKER 4h</span>
     </div>
     <div class="flex flex-wrap items-center gap-2 text-xs">
       <input x-model="newBlockSym" placeholder="Symbol e.g. XYZUSDT" class="zm-input px-3 py-1.5 w-40 num">
@@ -105,7 +105,7 @@
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h2 class="text-sm font-semibold t-head">Walk-Forward Backtest &amp; Discovery Lab</h2>
-        <p class="text-[11px] t-muted">Free Binance history + real 8h funding + 70/30 zero-leakage EMA200 OOS split. Max 5 coins per run.</p>
+        <p class="text-[11px] t-muted">Uses free Binance history and real 8h funding, with a 70/30 EMA200 out-of-sample split and no data leakage. Max 5 coins per run.</p>
       </div>
       <span x-show="btRunning" class="chip chip-ice">Running…</span>
     </div>
@@ -158,18 +158,18 @@
         <template x-for="c in intelCoins" :key="c.symbol">
           <tr>
             <td class="font-semibold t-head" x-text="c.symbol"></td>
-            <td class="r" x-text="c.funding_rate != null ? (c.funding_rate*100).toFixed(4)+'%' : '—'"></td>
-            <td class="r" :class="(c.oi_change_pct ?? 0) >= 0 ? 'up' : 'down'" x-text="c.oi_change_pct != null ? c.oi_change_pct.toFixed(2)+'%' : '—'"></td>
-            <td class="r" x-text="c.whale_ls_ratio != null ? c.whale_ls_ratio.toFixed(2) : '—'"></td>
-            <td class="r" x-text="c.retail_ls_ratio != null ? c.retail_ls_ratio.toFixed(2) : '—'"></td>
-            <td class="r" x-text="c.taker_buy_sell_ratio != null ? c.taker_buy_sell_ratio.toFixed(2) : '—'"></td>
-            <td class="r" :class="(c.orderbook_imbalance ?? 0) >= 0 ? 'up' : 'down'" x-text="c.orderbook_imbalance != null ? c.orderbook_imbalance.toFixed(3) : '—'"></td>
-            <td class="r" x-text="c.spread_pct != null ? c.spread_pct.toFixed(3)+'%' : '—'"></td>
+            <td class="r" x-text="c.funding_rate != null ? (c.funding_rate*100).toFixed(4)+'%' : '-'"></td>
+            <td class="r" :class="(c.oi_change_pct ?? 0) >= 0 ? 'up' : 'down'" x-text="c.oi_change_pct != null ? c.oi_change_pct.toFixed(2)+'%' : '-'"></td>
+            <td class="r" x-text="c.whale_ls_ratio != null ? c.whale_ls_ratio.toFixed(2) : '-'"></td>
+            <td class="r" x-text="c.retail_ls_ratio != null ? c.retail_ls_ratio.toFixed(2) : '-'"></td>
+            <td class="r" x-text="c.taker_buy_sell_ratio != null ? c.taker_buy_sell_ratio.toFixed(2) : '-'"></td>
+            <td class="r" :class="(c.orderbook_imbalance ?? 0) >= 0 ? 'up' : 'down'" x-text="c.orderbook_imbalance != null ? c.orderbook_imbalance.toFixed(3) : '-'"></td>
+            <td class="r" x-text="c.spread_pct != null ? c.spread_pct.toFixed(3)+'%' : '-'"></td>
           </tr>
         </template>
       </tbody>
     </table>
-    <div x-show="intelCoins.length===0" class="text-xs text-center py-5 t-muted">Snapshots populate automatically as candidate setups trigger.</div>
+    <div x-show="intelCoins.length===0" class="text-xs text-center py-5 t-muted">Snapshots are added automatically when a candidate setup triggers.</div>
   </div>
 
   <!-- Color-Coded PKT Hour & Coin Heatmap -->

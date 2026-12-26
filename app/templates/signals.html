@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Signals — Zero Money Trading Terminal{% endblock %}
+{% block title %}Signals | Zero Money Trading Terminal{% endblock %}
 {% block mobile_title %}Signals{% endblock %}
 {% block page_title %}Signal Radar{% endblock %}
 
@@ -19,7 +19,7 @@
   </section>
 
   <section class="grid grid-cols-2 sm:grid-cols-3 gap-3">
-    <div class="card spot p-4"><div class="eyebrow">Confirmed</div><div class="disp text-[26px] font-semibold up mt-1" x-text="confirmedList.length"></div></div>
+    <div class="card spot p-4"><div class="eyebrow">Live Signals</div><div class="disp text-[26px] font-semibold up mt-1" x-text="confirmedList.length"></div></div>
     <div class="card spot p-4"><div class="eyebrow">Active Entry</div><div class="disp text-[26px] font-semibold ice mt-1" x-text="activeEntryCount"></div></div>
     <div class="card spot p-4 col-span-2 sm:col-span-1 flex flex-col justify-between gap-1.5">
       <label for="sig-sort" class="eyebrow gold">Sort by</label>
@@ -30,16 +30,17 @@
         <option value="closing" style="background:var(--surface-solid, #0b1117)">Entry closing soon</option>
         <option value="score" style="background:var(--surface-solid, #0b1117)">Highest score</option>
         <option value="newest" style="background:var(--surface-solid, #0b1117)">Newest first</option>
+        <option value="past" style="background:var(--surface-solid, #0b1117)">Past signals</option>
         <option value="dismissed" style="background:var(--surface-solid, #0b1117)">Dismissed signals</option>
       </select>
     </div>
   </section>
 
-  <div x-show="loaded && sortBy !== 'dismissed' && confirmedList.length === 0" x-cloak class="card p-10 text-center text-[13px] t-muted">No confirmed signals right now. Fresh trade-ready setups will appear here automatically.</div>
+  <div x-show="loaded && sortBy !== 'dismissed' && sortBy !== 'past' && confirmedList.length === 0" x-cloak class="card p-10 text-center text-[13px] t-muted">No confirmed signals right now. New setups will show up here as they appear.</div>
   <div x-show="loaded && sortBy === 'dismissed' && dismissedList.length === 0" x-cloak class="card p-10 text-center text-[13px] t-muted">No dismissed signals found for this filter.</div>
   <div x-show="!loaded" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"><template x-for="i in 3" :key="i"><div class="card p-5 h-56 skeleton"></div></template></div>
 
-  <section x-show="sortBy !== 'dismissed' && confirmedList.length > 0" class="space-y-3">
+  <section x-show="sortBy !== 'dismissed' && sortBy !== 'past' && confirmedList.length > 0" class="space-y-3">
     <div class="flex items-center gap-2 px-1">
       <span class="eyebrow up">Confirmed Signals</span>
       <span class="chip chip-up num" x-text="confirmedList.length"></span>
@@ -55,6 +56,9 @@
             </div>
             <div class="mt-1.5 flex items-center gap-2 num text-[11.5px]">
               <span class="font-bold" :class="s.side === 'LONG' ? 'up' : 'down'" x-text="s.side"></span><span class="t-muted" x-text="'· ' + s.timeframe"></span><span class="badge-acc" :class="s.account_id" x-text="s.account_id"></span>
+            
+              <span x-show="s.confirmed && s.trade_open" x-cloak class="chip chip-up ml-auto">Trade Open</span>
+              <span x-show="s.confirmed && s.trade_closed" x-cloak class="chip ml-auto">Closed</span>
             </div>
           </div>
           <div class="flex items-center gap-2">
@@ -74,17 +78,70 @@
         </div>
 
         <div class="grid grid-cols-2 gap-2 relative" style="z-index:1">
-          <div class="tile"><span class="lbl">Entry zone</span><div class="v num text-[12px]" x-text="ZM.fmtPrice(s.entry_low) + ' – ' + ZM.fmtPrice(s.entry_high)"></div></div>
+          <div class="tile"><span class="lbl">Entry zone</span><div class="v num text-[12px]" x-text="ZM.fmtPrice(s.entry_low) + ' to ' + ZM.fmtPrice(s.entry_high)"></div></div>
           <div class="tile"><span class="lbl">Stop loss</span><div class="v num text-[12px] down" x-text="ZM.fmtPrice(s.stop_loss)"></div></div>
           <div class="tile"><span class="lbl">TP1 / TP2</span><div class="v num text-[12px] up" x-text="ZM.fmtPrice(s.tp1) + ' / ' + ZM.fmtPrice(s.tp2)"></div></div>
-          <div class="tile"><span class="lbl">Reward : Risk</span><div class="v num text-[12px]" x-text="(s.rr ? '1 : ' + ZM.fmtNum(s.rr, 1) : '—')"></div></div>
+          <div class="tile"><span class="lbl">Reward : Risk</span><div class="v num text-[12px]" x-text="(s.rr ? '1 : ' + ZM.fmtNum(s.rr, 1) : '-')"></div></div>
         </div>
       </article>
       </template>
     </div>
   </section>
 
-  <section x-show="dismissedList.length > 0" x-cloak class="space-y-3 pt-2 border-t border-white/10">
+
+  <div x-show="loaded && sortBy === 'past' && pastList.length === 0" x-cloak class="card p-10 text-center text-[13px] t-muted">No past closed signals yet.</div>
+  <section x-show="sortBy === 'past' && pastList.length > 0" x-cloak class="space-y-3">
+    <div class="flex items-center justify-between gap-2 px-1 flex-wrap">
+      <div class="flex items-center gap-2">
+        <span class="eyebrow">Past Signals</span>
+        <span class="chip num" x-text="pastList.length"></span>
+      </div>
+      <span class="text-[11px] t-muted">Closed or expired confirmed signals</span>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 opacity-85">
+      <template x-for="s in pastList" :key="'p-' + s.id">
+        <article class="card spot lift p-5 space-y-4 rise">
+        <div class="flex items-start justify-between gap-3 relative" style="z-index:1">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <a :href="'/coin/' + s.symbol" class="num text-[17px] font-bold t-head hover:text-gold transition" x-text="s.symbol"></a>
+              <span class="chip" :class="!s.confirmed ? 'chip-gold' : (s.tier === 'STRONG' ? 'chip-ice' : 'chip-up')" x-text="!s.confirmed ? 'Not confirmed' : s.tier"></span>
+            </div>
+            <div class="mt-1.5 flex items-center gap-2 num text-[11.5px]">
+              <span class="font-bold" :class="s.side === 'LONG' ? 'up' : 'down'" x-text="s.side"></span><span class="t-muted" x-text="'· ' + s.timeframe"></span><span class="badge-acc" :class="s.account_id" x-text="s.account_id"></span>
+            
+              <span x-show="s.confirmed && s.trade_open" x-cloak class="chip chip-up ml-auto">Trade Open</span>
+              <span x-show="s.confirmed && s.trade_closed" x-cloak class="chip ml-auto">Closed</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" @click="togglePin(s)" class="star" :class="s.pinned ? 'on' : ''" :aria-label="s.pinned ? 'Unfollow' : 'Follow'" x-text="s.pinned ? '★' : '☆'"></button>
+            <div class="ring-wrap" style="width:52px;height:52px" :class="s.score >= 78 ? 'up' : 'ice'">
+              <svg class="rg" width="52" height="52" viewBox="0 0 40 40"><circle class="ring-bg" cx="20" cy="20" r="16" stroke-width="3.2"></circle><circle class="ring-fg" cx="20" cy="20" r="16" stroke="currentColor" stroke-width="3.2" :stroke-dasharray="ZM.ringDash(s.score)"></circle></svg>
+              <span class="ring-n text-[13px]" x-text="s.score"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="tile relative" style="z-index:1">
+          <div class="num text-[12px] font-semibold"
+               :class="!s.confirmed ? 'gold' : (entryState(s).expired ? 'down' : 'up')"
+               x-text="timerDisplay(s).text"></div>
+          <div class="text-[10.5px] t-muted mt-0.5" x-text="timerDisplay(s).hint"></div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 relative" style="z-index:1">
+          <div class="tile"><span class="lbl">Entry zone</span><div class="v num text-[12px]" x-text="ZM.fmtPrice(s.entry_low) + ' to ' + ZM.fmtPrice(s.entry_high)"></div></div>
+          <div class="tile"><span class="lbl">Stop loss</span><div class="v num text-[12px] down" x-text="ZM.fmtPrice(s.stop_loss)"></div></div>
+          <div class="tile"><span class="lbl">TP1 / TP2</span><div class="v num text-[12px] up" x-text="ZM.fmtPrice(s.tp1) + ' / ' + ZM.fmtPrice(s.tp2)"></div></div>
+          <div class="tile"><span class="lbl">Reward : Risk</span><div class="v num text-[12px]" x-text="(s.rr ? '1 : ' + ZM.fmtNum(s.rr, 1) : '-')"></div></div>
+        </div>
+      </article>
+      </template>
+    </div>
+  </section>
+
+  <section x-show="sortBy !== 'past' && dismissedList.length > 0" x-cloak class="space-y-3 pt-2 border-t border-white/10">
     <div class="flex items-center justify-between gap-2 px-1 flex-wrap">
       <div class="flex items-center gap-2">
         <span class="eyebrow gold">Dismissed Signals</span>
@@ -103,6 +160,9 @@
             </div>
             <div class="mt-1.5 flex items-center gap-2 num text-[11.5px]">
               <span class="font-bold" :class="s.side === 'LONG' ? 'up' : 'down'" x-text="s.side"></span><span class="t-muted" x-text="'· ' + s.timeframe"></span><span class="badge-acc" :class="s.account_id" x-text="s.account_id"></span>
+            
+              <span x-show="s.confirmed && s.trade_open" x-cloak class="chip chip-up ml-auto">Trade Open</span>
+              <span x-show="s.confirmed && s.trade_closed" x-cloak class="chip ml-auto">Closed</span>
             </div>
           </div>
           <div class="flex items-center gap-2">
@@ -122,10 +182,10 @@
         </div>
 
         <div class="grid grid-cols-2 gap-2 relative" style="z-index:1">
-          <div class="tile"><span class="lbl">Entry zone</span><div class="v num text-[12px]" x-text="ZM.fmtPrice(s.entry_low) + ' – ' + ZM.fmtPrice(s.entry_high)"></div></div>
+          <div class="tile"><span class="lbl">Entry zone</span><div class="v num text-[12px]" x-text="ZM.fmtPrice(s.entry_low) + ' to ' + ZM.fmtPrice(s.entry_high)"></div></div>
           <div class="tile"><span class="lbl">Stop loss</span><div class="v num text-[12px] down" x-text="ZM.fmtPrice(s.stop_loss)"></div></div>
           <div class="tile"><span class="lbl">TP1 / TP2</span><div class="v num text-[12px] up" x-text="ZM.fmtPrice(s.tp1) + ' / ' + ZM.fmtPrice(s.tp2)"></div></div>
-          <div class="tile"><span class="lbl">Reward : Risk</span><div class="v num text-[12px]" x-text="(s.rr ? '1 : ' + ZM.fmtNum(s.rr, 1) : '—')"></div></div>
+          <div class="tile"><span class="lbl">Reward : Risk</span><div class="v num text-[12px]" x-text="(s.rr ? '1 : ' + ZM.fmtNum(s.rr, 1) : '-')"></div></div>
         </div>
       </article>
       </template>
@@ -158,8 +218,8 @@
         if (remMs <= 0) {
           return {
             expired: true, remMs: 0,
-            text: "Time expired — do not enter the trade",
-            hint: "Entry window closed. Wait for the next fresh confirmed signal."
+            text: "Time's up. Don't enter this trade.",
+            hint: "The entry window has closed. Wait for the next confirmed signal."
           };
         }
         const tot = Math.floor(remMs / 1000);
@@ -168,7 +228,7 @@
         return {
           expired: false, remMs,
           text: "Enter within " + mm + ":" + ss,
-          hint: "Safe Binance entry window active — enter only inside Entry zone."
+          hint: "The entry window is open. Enter only inside the Entry zone."
         };
       },
       dismissedRemMs(s) {
@@ -184,9 +244,9 @@
           const tot = Math.floor(rem / 1000);
           const mm = String(Math.floor(tot / 60)).padStart(2, "0");
           const ss = String(tot % 60).padStart(2, "0");
-          return { text: "Dismissed — do not enter", hint: "Filtered by risk controls · Clears in " + mm + ":" + ss };
+          return { text: "Dismissed. Don't enter.", hint: "Filtered by risk controls · Clears in " + mm + ":" + ss };
         }
-        return { text: "Dismissed — do not enter", hint: "Filtered out by risk controls." };
+        return { text: "Dismissed. Don't enter.", hint: "Filtered out by risk controls." };
       },
       timerOf(s) { return ZM.signalTimerLabel(s, Alpine.store("now").t); },
       _sortItems(arr, m) {
@@ -208,8 +268,12 @@
         return arr;
       },
       get confirmedList() {
-        const list = this.baseList().filter((s) => s.confirmed);
+        const list = this.baseList().filter((s) => s.confirmed && (s.trade_open || (!s.trade_closed && !this.entryState(s).expired)));
         return this._sortItems([...list], this.sortBy);
+      },
+      get pastList() {
+        const list = this.baseList().filter((s) => s.confirmed && !(s.trade_open || (!s.trade_closed && !this.entryState(s).expired)));
+        return this._sortItems([...list], "newest");
       },
       get activeEntryCount() {
         return this.confirmedList.filter((s) => !this.entryState(s).expired).length;

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Sign In — Zero Money Trading Terminal</title>
+  <title>Sign In | Zero Money Trading Terminal</title>
   <meta name="theme-color" content="#04050a">
   <link rel="icon" type="image/png" href="/static/img/logo-icon.png">
   <link rel="apple-touch-icon" href="/static/img/logo-icon.png">
@@ -38,7 +38,7 @@
         </div>
         <div class="relative">
           <img src="/static/img/logo-banner.png" alt="Zero Money Trading Terminal" class="w-full max-w-[560px] h-auto float" style="filter: drop-shadow(0 30px 60px rgba(0,0,0,.6))">
-          <p class="mt-6 max-w-md text-[15px] leading-relaxed" style="color:#a7afc6">Live Binance Futures prices. Disciplined trade plans. Honest, risk-free paper performance — learn the game without risking a single dollar.</p>
+          <p class="mt-6 max-w-md text-[15px] leading-relaxed" style="color:#a7afc6">Live Binance Futures prices and clear trade plans. Paper trading with honest results, so you can learn the game without risking a single dollar.</p>
           <div class="mt-7 grid grid-cols-3 gap-3 max-w-lg">
             <div class="tile" style="background:rgba(255,255,255,.04)"><span class="lbl" style="color:#8a93ad">Market feed</span><div class="v num" style="color:#00e676">24 / 7</div></div>
             <div class="tile" style="background:rgba(255,255,255,.04)"><span class="lbl" style="color:#8a93ad">Timeframes</span><div class="v num" style="color:#f6be48">1m → 1d</div></div>
@@ -60,7 +60,7 @@
         <div class="card spot p-7 sm:p-8" :class="shake ? 'shake' : ''">
           <div class="eyebrow gold">Secure access</div>
           <h1 class="h-title text-[30px] font-semibold mt-1.5">Welcome back</h1>
-          <p class="mt-1 text-[13px] t-muted">Sign in to your terminal. Prices are live — the money is not.</p>
+          <p class="mt-1 text-[13px] t-muted">Sign in to your terminal. The prices are live, but the money isn't.</p>
 
           <form @submit.prevent="submit" class="mt-7 space-y-4" novalidate>
             <div>
@@ -79,7 +79,7 @@
             <div x-show="error" x-cloak x-text="error" class="text-[12px] rounded-xl px-3.5 py-2.5 down" style="background:rgb(var(--c-loss)/.1);border:1px solid rgb(var(--c-loss)/.3)"></div>
             <button :disabled="loading" type="submit" class="btn btn-gold w-full" style="height:46px;font-size:14px">
               <svg x-show="loading" x-cloak class="w-4 h-4 spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 3a9 9 0 1 0 9 9" stroke-linecap="round"/></svg>
-              <span x-text="loading ? 'Authenticating…' : 'Sign in'"></span>
+              <span x-text="loading ? 'Signing in…' : 'Sign in'"></span>
             </button>
           </form>
 
@@ -88,7 +88,7 @@
             <a href="/upcoming" class="hover:text-white transition">Roadmap →</a>
           </div>
         </div>
-        <p class="mt-5 text-center text-[11px] t-muted">Paper trading only · No real orders are ever placed.</p>
+        <p class="mt-5 text-center text-[11px] t-muted">Paper trading only · No real orders are placed.</p>
       </div>
     </section>
   </div>
@@ -132,7 +132,7 @@
             }
             window.location.href = "/";
           } catch (_) {
-            this.error = "Network error. Please retry.";
+            this.error = "Network error. Try again.";
           } finally {
             this.loading = false;
           }

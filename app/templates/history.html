@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}History — Zero Money Trading Terminal{% endblock %}
+{% block title %}History | Zero Money Trading Terminal{% endblock %}
 {% block mobile_title %}History{% endblock %}
 {% block page_title %}Trade History{% endblock %}
 
@@ -67,7 +67,7 @@
 {% block scripts %}
 <script>
   function historyPage() {
-    /* Cached Intl formatters (cheap on phones) — everything renders in Pakistan time. */
+    /* Cached Intl formatters (cheap on phones). Everything renders in Pakistan time. */
     const TZ = "Asia/Karachi";
     const fKey = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
     const fDay = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, day: "2-digit", month: "short" });
@@ -102,7 +102,7 @@
         this.loaded = true;
       },
 
-      /* Server order is COALESCE(closed_at, opened_at) DESC, id DESC — we keep it and just bucket by PKT day. */
+      /* Server order is COALESCE(closed_at, opened_at) DESC, id DESC. We keep it and just bucket by PKT day. */
       group() {
         const now = new Date();
         const today = fKey.format(now);
@@ -123,7 +123,7 @@
       },
 
       why(r) { return r ? String(r).replace(/_/g, " ") : "CLOSED"; },
-      closedStamp(t) { const d = parse(t.closed_at || t.opened_at); return d ? fDay.format(d) + ", " + fTime.format(d) : "—"; },
+      closedStamp(t) { const d = parse(t.closed_at || t.opened_at); return d ? fDay.format(d) + ", " + fTime.format(d) : "-"; },
       openedLine(t) {
         const o = parse(t.opened_at), c = parse(t.closed_at);
         if (!o) return "";

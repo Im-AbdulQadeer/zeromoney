@@ -139,7 +139,7 @@ def _serialize_public_signal(row: Any, pinned_set: set[str]) -> dict[str, Any]:
     side = str(row["side"])
     confirmed = st in {"EXECUTED", "CONFIRMED"}
     if confirmed:
-        hint = "Confirmed setup — follow only before entry timer runs out."
+        hint = "Confirmed setup: follow only before the entry timer runs out."
     else:
         dir_word = "upward" if side == "LONG" else "downward"
         hint = f"Needs {tf} candle close inside entry zone with {dir_word} volume."
@@ -164,6 +164,9 @@ def _serialize_public_signal(row: Any, pinned_set: set[str]) -> dict[str, Any]:
         "expires_at": row["expires_at"],
         "created_at": str(row["created_at"]),
         "pinned": sym in pinned_set,
+        "trade_status": (str(row["trade_status"]) if "trade_status" in row.keys() and row["trade_status"] else None),
+        "trade_open": bool("trade_status" in row.keys() and row["trade_status"] in ("OPEN", "PARTIAL")),
+        "trade_closed": bool("trade_status" in row.keys() and row["trade_status"] == "CLOSED"),
     }
 
 
@@ -359,14 +362,14 @@ def list_public_signals(
     where: list[str] = []
     params: list[Any] = []
     if account_id is not None:
-        where.append("account_id = ?")
+        where.append("s.account_id = ?")
         params.append(account_id)
     if tier is not None:
-        where.append("tier = ?")
+        where.append("s.tier = ?")
         params.append(tier)
     clean_search = search.strip().upper()
     if clean_search:
-        where.append("symbol LIKE ? ESCAPE '\\'")
+        where.append("s.symbol LIKE ? ESCAPE '\\'")
         params.append(f"%{_escape_like(clean_search)}%")
 
     where_sql = f"WHERE {' AND '.join(where)}" if where else ""
@@ -379,12 +382,13 @@ def list_public_signals(
             }
             rows = conn.execute(
                 f"""
-                SELECT id, account_id, symbol, side, timeframe, tier, score,
-                       entry_low, entry_high, stop_loss, tp1, tp2, rr, status,
-                       expires_at, created_at
-                FROM signals
+                SELECT s.id, s.account_id, s.symbol, s.side, s.timeframe, s.tier, s.score,
+                       s.entry_low, s.entry_high, s.stop_loss, s.tp1, s.tp2, s.rr, s.status,
+                       s.expires_at, s.created_at,
+                       (SELECT t.status FROM trades t WHERE t.signal_id = s.id ORDER BY t.id DESC LIMIT 1) AS trade_status
+                FROM signals s
                 {where_sql}
-                ORDER BY id DESC
+                ORDER BY s.id DESC
                 LIMIT ?;
                 """,
                 params + [limit],

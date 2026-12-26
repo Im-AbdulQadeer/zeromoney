@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Knowledge Vault — Owner Console{% endblock %}
+{% block title %}Knowledge Vault | Owner Console{% endblock %}
 {% block mobile_title %}Vault{% endblock %}
 {% block page_title %}Knowledge Vault · A → B Bridge{% endblock %}
 
@@ -8,11 +8,11 @@
   <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
     <div class="card spot p-5"><div class="relative" style="z-index:1"><div class="eyebrow">Tracked patterns</div><div class="disp text-[38px] font-semibold t-head mt-1" x-tick:int.tween="data.total_patterns"></div></div></div>
     <div class="glow-up spot p-5"><div class="relative" style="z-index:1"><div class="eyebrow up">Approved for Account B</div><div class="disp text-[38px] font-semibold up mt-1" x-tick:int.tween="data.approved_count"></div></div></div>
-    <div class="glow-down spot p-5"><div class="relative" style="z-index:1"><div class="eyebrow down">Blacklisted toxic coins</div><div class="disp text-[38px] font-semibold down mt-1" x-tick:int.tween="data.blacklisted_count"></div></div></div>
+    <div class="glow-down spot p-5"><div class="relative" style="z-index:1"><div class="eyebrow down">Blacklisted coins</div><div class="disp text-[38px] font-semibold down mt-1" x-tick:int.tween="data.blacklisted_count"></div></div></div>
   </section>
 
   <section class="card p-4 md:p-5">
-    <div class="flex items-center justify-between mb-3 px-1"><h2 class="h-title text-[16px] font-semibold">Distilled Account A learnings</h2><span class="chip num" x-text="data.patterns.length + ' patterns'"></span></div>
+    <div class="flex items-center justify-between mb-3 px-1"><h2 class="h-title text-[16px] font-semibold">What Account A has learned</h2><span class="chip num" x-text="data.patterns.length + ' patterns'"></span></div>
     <div class="overflow-x-auto">
       <table class="tbl">
         <thead><tr><th>Scope</th><th>Strategy</th><th>Regime</th><th class="r">Trades (W)</th><th class="r">Net PnL</th><th class="r">PF</th><th class="r">Account B gate</th></tr></thead>
@@ -35,7 +35,7 @@
         </tbody>
       </table>
     </div>
-    <div x-show="data.patterns.length === 0" class="text-[12.5px] py-12 text-center t-muted">Account A has not closed enough trades yet to populate the Knowledge Vault.</div>
+    <div x-show="data.patterns.length === 0" class="text-[12.5px] py-12 text-center t-muted">Account A hasn't closed enough trades to fill the Knowledge Vault yet.</div>
   </section>
 </div>
 {% endblock %}

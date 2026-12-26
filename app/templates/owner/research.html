@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Research Notes — Owner Console{% endblock %}
+{% block title %}Research Notes | Owner Console{% endblock %}
 {% block mobile_title %}Research{% endblock %}
 {% block page_title %}Research &amp; Discoveries{% endblock %}
 
 {% block content %}
 <div x-data="researchPage()" x-init="load()" class="stagger space-y-5">
-  <div x-show="loaded && notes.length === 0" x-cloak class="card p-12 text-center text-[13px] t-muted">Research notes appear automatically as Shadow strategies pass/fail and Knowledge Vault patterns evolve.</div>
+  <div x-show="loaded && notes.length === 0" x-cloak class="card p-12 text-center text-[13px] t-muted">Research notes show up here as Shadow strategies pass or fail and Knowledge Vault patterns change.</div>
   <section class="relative space-y-3.5">
     <template x-for="n in notes" :key="n.id">
       <article class="card spot p-5 rise" :style="'border-left:3px solid ' + (n.source === 'shadow_promotion' || (n.title || '').includes('APPROVED') ? 'rgb(var(--c-profit))' : (n.source === 'shadow_archived' ? 'rgb(var(--c-loss))' : 'rgb(var(--c-ice))'))">

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Trades — Zero Money Trading Terminal{% endblock %}
+{% block title %}Trades | Zero Money Trading Terminal{% endblock %}
 {% block mobile_title %}Trades{% endblock %}
 {% block page_title %}Trades{% endblock %}
 
@@ -21,13 +21,13 @@
     <div class="card spot p-4"><div class="eyebrow">Open trades</div><div class="disp text-[28px] font-semibold t-head mt-1" x-text="openTrades.length"></div></div>
     <div class="card spot p-4"><div class="eyebrow">Floating PnL</div><div class="disp text-[28px] font-semibold mt-1" :class="ZM.cls(floating)" x-text="ZM.fmtSigned(floating, 3)"></div></div>
     <div class="card spot p-4"><div class="eyebrow">Closed · win rate</div><div class="disp text-[28px] font-semibold t-head mt-1"><span x-text="closedTrades.length"></span> <span class="text-[14px] t-muted num" x-text="'· ' + winRate + '%'"></span></div></div>
-    <div class="card spot p-4"><div class="eyebrow">Net realised</div><div class="disp text-[28px] font-semibold mt-1" :class="ZM.cls(netClosed)" x-text="ZM.fmtSigned(netClosed, 2)"></div></div>
+    <div class="card spot p-4"><div class="eyebrow">Net realized</div><div class="disp text-[28px] font-semibold mt-1" :class="ZM.cls(netClosed)" x-text="ZM.fmtSigned(netClosed, 2)"></div></div>
   </section>
 
   <!-- ===== Open trades ===== -->
   <section class="space-y-3">
     <h2 class="h-title text-[16px] font-semibold flex items-center gap-2"><span class="pulse" x-show="openTrades.length > 0"></span>Open trades <span class="chip num" x-text="openTrades.length"></span></h2>
-    <div x-show="openTrades.length === 0" class="card p-10 text-center text-[13px] t-muted">No open trades right now. The terminal is scanning for high-conviction setups.</div>
+    <div x-show="openTrades.length === 0" class="card p-10 text-center text-[13px] t-muted">No open trades right now. The terminal is looking for new setups.</div>
     <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
       <template x-for="t in openTrades" :key="t.id">
         <div @click="openRow(t)" :class="t.total_pnl >= 0 ? 'glow-up' : 'glow-down'" class="spot cursor-pointer p-4 md:p-5 space-y-4">
@@ -54,7 +54,7 @@
             <div class="tile tile-roomy"><span class="lbl">Stop loss</span><div class="v num down" x-text="ZM.fmtPrice(t.stop_loss)"></div></div>
             <div class="tile tile-roomy col-span-2"><span class="lbl">TP1 / TP2</span><div class="v num up" x-text="ZM.fmtPrice(t.tp1) + ' / ' + ZM.fmtPrice(t.tp2)"></div></div>
             <div class="tile tile-roomy"><span class="lbl">Opened ago</span><div class="v num" x-text="ZM.elapsedAgo(t.opened_at, $store.now.t)"></div></div>
-            <div class="tile tile-roomy"><span class="lbl">Est. close in</span><div class="v num" title="AI estimate - the trade closes dynamically on market rules" x-text="ZM.countdown(t.expected_close_at, $store.now.t)"></div></div>
+            <div class="tile tile-roomy"><span class="lbl">Est. close in</span><div class="v num" title="Estimate only. The actual close depends on the market." x-text="ZM.countdown(t.expected_close_at, $store.now.t)"></div></div>
             <div class="tile tile-roomy col-span-2 sm:col-span-1"><span class="lbl">Leverage</span><div class="v num" x-text="t.leverage + 'x'"></div></div>
           </div>
         </div>
@@ -107,16 +107,16 @@
         <div class="space-y-3 text-[12px]">
           <div class="tile space-y-1.5">
             <div class="num font-bold text-[14px] t-head" x-text="ownerDetail.trade.symbol + ' · ' + ownerDetail.trade.side + ' (Acc ' + ownerDetail.trade.account_id + ')'"></div>
-            <div>Strategy: <strong class="gold" x-text="ownerDetail.trade.strategy_name || '—'"></strong></div>
-            <div>Technique: <strong class="t-head" x-text="ownerDetail.trade.technique_name || '—'"></strong></div>
+            <div>Strategy: <strong class="gold" x-text="ownerDetail.trade.strategy_name || '-'"></strong></div>
+            <div>Technique: <strong class="t-head" x-text="ownerDetail.trade.technique_name || '-'"></strong></div>
             <div>Execution: <strong class="gold" x-text="(ownerDetail.signal && ownerDetail.signal.exec_mode) || ((ownerDetail.trade.strategy_name || '').includes('_maker') ? 'MAKER' : 'TAKER')"></strong></div>
-            <div>Regime: <strong class="t-head" x-text="ownerDetail.trade.regime || '—'"></strong></div>
+            <div>Regime: <strong class="t-head" x-text="ownerDetail.trade.regime || '-'"></strong></div>
             <div>Auditor grade: <strong class="up" x-text="ownerDetail.trade.auditor_grade || 'PENDING'"></strong></div>
           </div>
           <div class="tile space-y-1.5 num">
             <div class="flex justify-between"><span class="t-muted">Initial SL</span><span x-text="ZM.fmtPrice(ownerDetail.overlay.initial_sl)"></span></div>
             <div class="flex justify-between"><span class="t-muted">Current SL</span><span x-text="ZM.fmtPrice(ownerDetail.overlay.current_sl)"></span></div>
-            <div class="flex justify-between"><span class="t-muted">Trailing stop</span><span x-text="ownerDetail.overlay.trailing_stop ? ZM.fmtPrice(ownerDetail.overlay.trailing_stop) : '—'"></span></div>
+            <div class="flex justify-between"><span class="t-muted">Trailing stop</span><span x-text="ownerDetail.overlay.trailing_stop ? ZM.fmtPrice(ownerDetail.overlay.trailing_stop) : '-'"></span></div>
             <div class="flex justify-between"><span class="t-muted">Profit locked</span><span x-text="ownerDetail.overlay.profit_locked ? 'YES' : 'NO'"></span></div>
             <div class="flex justify-between"><span class="t-muted">Exit reason</span><span x-text="ownerDetail.overlay.exit_reason || 'OPEN'"></span></div>
           </div>

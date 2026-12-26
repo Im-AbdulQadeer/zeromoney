@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}AI Company HQ — Owner Console{% endblock %}
+{% block title %}AI Company HQ | Owner Console{% endblock %}
 {% block mobile_title %}AI Company{% endblock %}
 {% block page_title %}AI Company HQ · 26 Roles{% endblock %}
 
@@ -14,13 +14,13 @@
           <span class="disp text-[30px] font-semibold t-head" x-text="dailyPlan?.posture?.posture || 'BALANCED'"></span>
           <span class="chip num" x-text="'via ' + (dailyPlan?.provider || 'rule-engine')"></span>
         </div>
-        <p class="text-[13px] t-muted leading-relaxed" x-text="dailyPlan?.posture?.focus || 'Stick strictly to aligned trends and skip choppy markets.'"></p>
+        <p class="text-[13px] t-muted leading-relaxed" x-text="dailyPlan?.posture?.focus || 'Stick to aligned trends and skip choppy markets.'"></p>
       </div>
     </article>
 
     <article class="card spot p-5 md:p-6">
       <div class="relative space-y-3" style="z-index:1">
-        <div class="eyebrow up">Free AI brain quota · $0 stack</div>
+        <div class="eyebrow up">Free AI quota · $0 stack</div>
         <div class="grid grid-cols-3 gap-2.5">
           <template x-for="p in llmProviders" :key="p.name">
             <div class="tile">
@@ -36,7 +36,7 @@
   </section>
 
   <section x-show="pendingFixes.length > 0" x-cloak class="glow-down spot p-5 space-y-3" style="border-color:rgb(var(--c-gold)/.35)">
-    <h2 class="relative text-[14px] font-bold gold flex items-center gap-2" style="z-index:1"><span class="pulse warn"></span>Pending Boss Approval — Fix Proposals</h2>
+    <h2 class="relative text-[14px] font-bold gold flex items-center gap-2" style="z-index:1"><span class="pulse warn"></span>Pending Boss Approval: Fix Proposals</h2>
     <template x-for="fx in pendingFixes" :key="fx.id">
       <div class="tile flex flex-wrap items-center justify-between gap-3 relative" style="z-index:1">
         <div class="min-w-0"><div class="font-semibold text-[13px] t-head" x-text="fx.title"></div><div class="num text-[10.5px] t-muted" x-text="ZM.fmtTime(fx.created_at)"></div></div>

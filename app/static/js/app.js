@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Zero Money Trading Terminal V2 — Step 20 runtime
+   Zero Money Trading Terminal V2, Step 20 runtime
    Helpers · theme engine · live ticker store · Alpine directives · command
    palette · spatial micro-interactions · indicators · push · PWA.
    ========================================================================== */
@@ -62,29 +62,29 @@ window.ZM = {
   /* ---------- Formatting ---------- */
   fmtNum(v, decimals = 2) {
     const n = Number(v);
-    if (v === null || v === undefined || !Number.isFinite(n)) return "—";
+    if (v === null || v === undefined || !Number.isFinite(n)) return "-";
     return n.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   },
   fmtSigned(v, decimals = 2) {
     const n = Number(v);
-    if (v === null || v === undefined || !Number.isFinite(n)) return "—";
+    if (v === null || v === undefined || !Number.isFinite(n)) return "-";
     return (n >= 0 ? "+" : "−") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   },
   fmtPct(v, decimals = 2) {
     const n = Number(v);
-    if (v === null || v === undefined || !Number.isFinite(n)) return "—";
+    if (v === null || v === undefined || !Number.isFinite(n)) return "-";
     return this.fmtSigned(n, decimals) + "%";
   },
   fmtPrice(v) {
     const n = Number(v);
-    if (!Number.isFinite(n) || n <= 0) return "—";
+    if (!Number.isFinite(n) || n <= 0) return "-";
     if (n >= 1000) return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     if (n >= 1) return n.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 4 });
     return n.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 6 });
   },
   fmtVol(v) {
     const n = Number(v);
-    if (!Number.isFinite(n)) return "—";
+    if (!Number.isFinite(n)) return "-";
     if (n >= 1e9) return "$" + (n / 1e9).toFixed(2) + "B";
     if (n >= 1e6) return "$" + (n / 1e6).toFixed(1) + "M";
     if (n >= 1e3) return "$" + (n / 1e3).toFixed(0) + "K";
@@ -92,11 +92,11 @@ window.ZM = {
   },
   fmtPkr(v) {
     const n = Number(v);
-    if (!Number.isFinite(n)) return "—";
+    if (!Number.isFinite(n)) return "-";
     return (n < 0 ? "−Rs " : "Rs ") + Math.abs(Math.round(n)).toLocaleString("en-US");
   },
   fmtTime(iso) {
-    if (!iso) return "—";
+    if (!iso) return "-";
     try {
       const d = new Date(iso);
       return d.toLocaleString("en-PK", { timeZone: "Asia/Karachi", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -136,14 +136,14 @@ window.ZM = {
     return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
   },
   countdown(targetIso, _tick = 0) {
-    if (!targetIso) return "—";
+    if (!targetIso) return "-";
     const ms = new Date(targetIso).getTime() - Date.now();
-    if (!Number.isFinite(ms)) return "—";
+    if (!Number.isFinite(ms)) return "-";
     if (ms <= 0) return "Expired";
     return this._fmtDuration(ms / 1000);
   },
   elapsedAgo(startIso, _tick = 0) {
-    if (!startIso) return "—";
+    if (!startIso) return "-";
     const ms = Date.now() - new Date(startIso).getTime();
     if (!Number.isFinite(ms) || ms < 0) return "00:00 ago";
     return this._fmtDuration(ms / 1000) + " ago";
@@ -160,12 +160,12 @@ window.ZM = {
     return ((nowSec % stepSec) / stepSec) * 100;
   },
   signalTimerLabel(sig, tick = 0) {
-    if (!sig) return { text: "—", expired: false, forming: false };
+    if (!sig) return { text: "-", expired: false, forming: false };
     if (!sig.confirmed) {
       return { text: `${sig.timeframe || "15m"} candle closes in ${this.candleCountdown(sig.timeframe || "15m", tick)}`, expired: false, forming: true };
     }
     const ms = new Date(sig.expires_at).getTime() - Date.now();
-    if (!Number.isFinite(ms) || ms <= 0) return { text: "Time expired — do not open this trade", expired: true, forming: false };
+    if (!Number.isFinite(ms) || ms <= 0) return { text: "Time's up. Don't open this trade.", expired: true, forming: false };
     const action = sig.side === "LONG" ? "Buy" : "Sell";
     return { text: `${action} entry closes in ${this._fmtDuration(ms / 1000)}`, expired: false, forming: false };
   },
@@ -377,7 +377,7 @@ document.addEventListener("alpine:init", () => {
   Alpine.store("now", { t: 0 });
   setInterval(() => { Alpine.store("now").t++; }, 1000);
 
-  /* x-tick:price="expr" — formats, tweens and flashes green/red whenever a live number changes. */
+  /* x-tick:price="expr": formats, tweens and flashes green/red whenever a live number changes. */
   const FMT = {
     price: (n) => ZM.fmtPrice(n),
     usd: (n) => "$" + ZM.fmtNum(n, 2),
@@ -398,7 +398,7 @@ document.addEventListener("alpine:init", () => {
     effect(() => {
       get((v) => {
         const n = Number(v);
-        if (v === null || v === undefined || v === "" || !Number.isFinite(n)) { el.textContent = "—"; prev = null; return; }
+        if (v === null || v === undefined || v === "" || !Number.isFinite(n)) { el.textContent = "-"; prev = null; return; }
         if (prev !== null && n !== prev) {
           el.classList.remove("flash-up", "flash-down");
           void el.offsetWidth;

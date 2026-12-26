@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Daily Reports — Zero Money Trading Terminal{% endblock %}
+{% block title %}Daily Reports | Zero Money Trading Terminal{% endblock %}
 {% block mobile_title %}Reports{% endblock %}
 {% block page_title %}Daily Reports{% endblock %}
 
@@ -128,7 +128,7 @@
           <div class="num font-semibold up text-[15px] mt-1" x-text="usdS(sum.best_trade.realized_pnl)"></div>
           <div class="k-s num" x-text="rsS(sum.best_trade.realized_pnl_pkr)"></div>
         </div></template>
-        <div x-show="!sum.best_trade" class="k-v t-muted">—</div>
+        <div x-show="!sum.best_trade" class="k-v t-muted">-</div>
       </div>
       <div class="zr-kpi wide edge-down">
         <span class="k-l down">Worst trade</span>
@@ -137,7 +137,7 @@
           <div class="num font-semibold down text-[15px] mt-1" x-text="usdS(sum.worst_trade.realized_pnl)"></div>
           <div class="k-s num" x-text="rsS(sum.worst_trade.realized_pnl_pkr)"></div>
         </div></template>
-        <div x-show="!sum.worst_trade" class="k-v t-muted">—</div>
+        <div x-show="!sum.worst_trade" class="k-v t-muted">-</div>
       </div>
     </div>
 
@@ -177,7 +177,7 @@
                   <td><span class="chip" :class="reasonCls(t)" x-text="reason(t.exit_reason)"></span><div class="zr-why" x-show="t.exit_explanation" x-text="t.exit_explanation"></div></td>
                   {% if user and user.role == 'OWNER' %}
                   <td class="nw"><template x-if="t.owner_details"><div>
-                    <div class="num text-[11px] t-head truncate-1" style="max-width:190px" x-text="t.owner_details.strategy_name || '—'"></div>
+                    <div class="num text-[11px] t-head truncate-1" style="max-width:190px" x-text="t.owner_details.strategy_name || '-'"></div>
                     <div class="flex items-center gap-1.5 mt-1.5"><span class="chip" :class="t.owner_details.exec_mode === 'MAKER' ? 'chip-ice' : 'chip-gold'" x-text="t.owner_details.exec_mode"></span><span class="chip" x-show="t.owner_details.auditor_grade" x-text="'Grade ' + t.owner_details.auditor_grade"></span></div>
                   </div></template></td>
                   {% endif %}
@@ -212,7 +212,7 @@
               </div>
               {% if user and user.role == 'OWNER' %}
               <template x-if="t.owner_details"><div class="zr-tags">
-                <span class="num text-[11px] t-head truncate-1" style="max-width:100%" x-text="t.owner_details.strategy_name || '—'"></span>
+                <span class="num text-[11px] t-head truncate-1" style="max-width:100%" x-text="t.owner_details.strategy_name || '-'"></span>
                 <span class="chip" :class="t.owner_details.exec_mode === 'MAKER' ? 'chip-ice' : 'chip-gold'" x-text="t.owner_details.exec_mode"></span>
                 <span class="chip" x-show="t.owner_details.auditor_grade" x-text="'Grade ' + t.owner_details.auditor_grade"></span>
               </div></template>
@@ -256,7 +256,7 @@
             </div>
             {% if user and user.role == 'OWNER' %}
             <template x-if="t.owner_details"><div class="zr-tags">
-              <span class="num text-[11px] t-head truncate-1" style="max-width:100%" x-text="t.owner_details.strategy_name || '—'"></span>
+              <span class="num text-[11px] t-head truncate-1" style="max-width:100%" x-text="t.owner_details.strategy_name || '-'"></span>
               <span class="chip" :class="t.owner_details.exec_mode === 'MAKER' ? 'chip-ice' : 'chip-gold'" x-text="t.owner_details.exec_mode"></span>
               <span class="chip" x-show="t.owner_details.auditor_grade" x-text="'Grade ' + t.owner_details.auditor_grade"></span>
             </div></template>
@@ -272,13 +272,13 @@
     <button type="button" class="zr-fold" @click="toggleArch()" :aria-expanded="archOpen">
       <span class="flex items-center gap-3 min-w-0">
         <span class="w-9 h-9 rounded-xl grid place-items-center flex-none" style="background:rgb(var(--c-gold)/.12);border:1px solid rgb(var(--c-gold)/.3)"><i data-lucide="archive" class="w-4 h-4 gold"></i></span>
-        <span class="min-w-0"><span class="block text-[14px] font-semibold t-head">Midnight Archives</span><span class="block text-[11.5px] t-muted">Frozen 12:00 AM PKT snapshots of past days</span></span>
+        <span class="min-w-0"><span class="block text-[14px] font-semibold t-head">Midnight Archives</span><span class="block text-[11.5px] t-muted">Saved 12:00 AM PKT snapshots of past days</span></span>
       </span>
       <span class="rot-s31 t-muted" :class="archOpen ? 'open' : ''"><i data-lucide="chevron-down" class="w-5 h-5"></i></span>
     </button>
     <div x-show="archOpen" x-cloak class="px-3 pb-3 md:px-4 md:pb-4 space-y-2">
       <div x-show="archBusy && arch.length === 0" class="space-y-2"><template x-for="i in 3" :key="i"><div class="skel" style="height:56px"></div></template></div>
-      <div x-show="archLoaded && arch.length === 0" class="py-8 text-center text-[13px] t-muted">Midnight (12:00 AM PKT) snapshots appear here automatically after each day closes.</div>
+      <div x-show="archLoaded && arch.length === 0" class="py-8 text-center text-[13px] t-muted">Midnight (12:00 AM PKT) snapshots show up here after each day closes.</div>
       <template x-for="rep in arch" :key="rep.report_date + '-' + rep.account_id">
         <div class="zr-arch">
           <div class="flex items-center gap-2 min-w-0"><span class="badge-acc" :class="rep.account_id" x-text="rep.account_id"></span><span class="num text-[12.5px] font-semibold t-head" x-text="rep.report_date"></span></div>
@@ -428,10 +428,10 @@
           return base;
         } catch (_) { return ds; }
       },
-      pkt(iso) { const d = parse(iso); return d ? fDay.format(d) + " " + fTime.format(d) : "—"; },
-      hm(iso) { const d = parse(iso); return d ? fTime.format(d) : "—"; },
+      pkt(iso) { const d = parse(iso); return d ? fDay.format(d) + " " + fTime.format(d) : "-"; },
+      hm(iso) { const d = parse(iso); return d ? fTime.format(d) : "-"; },
       dur(min) {
-        if (min === null || min === undefined || !Number.isFinite(Number(min))) return "—";
+        if (min === null || min === undefined || !Number.isFinite(Number(min))) return "-";
         const m = Math.round(Number(min));
         if (m < 1) return "<1m";
         if (m < 60) return m + "m";

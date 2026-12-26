@@ -510,13 +510,13 @@ class AutonomousScheduler:
                 _btc_bullish = any(k in (_br + " " + _breg).lower() for k in ("bull", "trend", "open"))
                 if _blk_l or any(k in _breg for k in ("DUMP", "CRASH", "SPIKE", "CHOP")) or (_fg is not None and _fg <= 15 and not _btc_bullish):
                     _ml = "BAD"
-                    _mr = f"High caution — capital protection active (BTC={_br}" + (f", F&G={_fg}/100" if _fg is not None else "") + ")"
+                    _mr = f"High caution: capital protection active (BTC={_br}" + (f", F&G={_fg}/100" if _fg is not None else "") + ")"
                 elif (_fg is None or _fg >= 40) and (_btc_bullish or signals_found >= 3):
                     _ml = "EXCELLENT"
-                    _mr = f"Strong trend — favorable conditions (BTC={_br}" + (f", F&G={_fg}/100" if _fg is not None else "") + f", {signals_found} setups)"
+                    _mr = f"Strong trend: favorable conditions (BTC={_br}" + (f", F&G={_fg}/100" if _fg is not None else "") + f", {signals_found} setups)"
                 else:
                     _ml = "GOOD"
-                    _mr = f"Balanced market — selective entries (BTC={_br}" + (f", F&G={_fg}/100 cautious sentiment" if (_fg is not None and _fg <= 25) else (f", F&G={_fg}/100" if _fg is not None else "")) + ")"
+                    _mr = f"Balanced market: selective entries (BTC={_br}" + (f", F&G={_fg}/100 cautious sentiment" if (_fg is not None and _fg <= 25) else (f", F&G={_fg}/100" if _fg is not None else "")) + ")"
                 _fconn.execute(
                     """INSERT INTO settings (key, value, updated_at) VALUES ('market_mood', ?, ?)
                     ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at;""",

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Home — Zero Money Trading Terminal{% endblock %}
+{% block title %}Home | Zero Money Trading Terminal{% endblock %}
 {% block mobile_title %}Home{% endblock %}
 {% block page_title %}Command Center{% endblock %}
 {% block head_extra %}
@@ -87,7 +87,7 @@
             </div>
             <div class="relative rounded-2xl overflow-hidden" style="background:var(--surface-2);border:1px solid var(--border)">
               <div id="eq-chart" style="height:190px"></div>
-              <div x-show="eqPoints < 2" x-cloak class="absolute inset-0 grid place-items-center text-[12px] t-muted text-center px-6">The equity curve draws itself as the terminal records snapshots.</div>
+              <div x-show="eqPoints < 2" x-cloak class="absolute inset-0 grid place-items-center text-[12px] t-muted text-center px-6">The curve fills in as the terminal records snapshots.</div>
             </div>
           </div>
         </div>
@@ -97,8 +97,8 @@
           <div class="tile"><span class="lbl">Available</span><div class="v num" x-text="'$' + ZM.fmtNum(activeAcc.available, 2)"></div></div>
           <div class="tile"><span class="lbl">Invested (margin)</span><div class="v num" x-text="'$' + ZM.fmtNum(activeAcc.invested, 2)"></div></div>
           <div class="tile"><span class="lbl">Market Outlook</span><div class="v font-semibold" :class="activeAcc.market_outlook?.tone === 'up' ? 'up' : (activeAcc.market_outlook?.tone === 'down' ? 'down' : 'gold')" x-text="activeAcc.market_outlook?.label || 'Good'"></div></div>
-          <div class="tile"><span class="lbl">Realised PnL</span><div class="v num" :class="ZM.cls(activeAcc.realized_pnl)" x-text="ZM.fmtSigned(activeAcc.realized_pnl, 2)"></div></div>
-          <div class="tile"><span class="lbl">Unrealised PnL</span><div class="v num" :class="ZM.cls(activeAcc.unrealized_pnl)" x-tick:pnl="activeAcc.unrealized_pnl"></div></div>
+          <div class="tile"><span class="lbl">Realized PnL</span><div class="v num" :class="ZM.cls(activeAcc.realized_pnl)" x-text="ZM.fmtSigned(activeAcc.realized_pnl, 2)"></div></div>
+          <div class="tile"><span class="lbl">Unrealized PnL</span><div class="v num" :class="ZM.cls(activeAcc.unrealized_pnl)" x-tick:pnl="activeAcc.unrealized_pnl"></div></div>
           <div class="tile"><span class="lbl">Wins / losses</span><div class="v num"><span class="up" x-text="activeAcc.wins"></span> <span class="t-muted">/</span> <span class="down" x-text="activeAcc.losses"></span></div></div>
           <div class="tile"><span class="lbl">Win rate · USD→PKR</span><div class="v num" x-text="ZM.fmtNum(activeAcc.win_rate * 100, 0) + '% · Rs ' + ZM.fmtNum(pkrRate, 2)"></div></div>
         </div>
@@ -121,7 +121,7 @@
             <div class="flex items-center gap-3 min-w-0">
               <div class="ring-wrap" style="width:46px;height:46px" :class="t.total_pnl >= 0 ? 'up' : 'down'">
                 <svg class="rg" width="46" height="46" viewBox="0 0 40 40"><circle class="ring-bg" cx="20" cy="20" r="16" stroke-width="3.4"></circle><circle class="ring-fg" cx="20" cy="20" r="16" stroke="currentColor" stroke-width="3.4" :stroke-dasharray="ZM.ringDash(t.score || 75)"></circle></svg>
-                <span class="ring-n text-[11px]" x-text="t.score || '—'"></span>
+                <span class="ring-n text-[11px]" x-text="t.score || '-'"></span>
               </div>
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
@@ -219,7 +219,7 @@
             </div>
             <div class="ring-wrap" style="width:38px;height:38px" :class="(scores[c.symbol] || 0) >= 78 ? 'up' : 'ice'">
               <svg class="rg" width="38" height="38" viewBox="0 0 40 40"><circle class="ring-bg" cx="20" cy="20" r="16" stroke-width="3.6"></circle><circle class="ring-fg" cx="20" cy="20" r="16" stroke="currentColor" stroke-width="3.6" :stroke-dasharray="ZM.ringDash(scores[c.symbol])"></circle></svg>
-              <span class="ring-n text-[10px]" x-text="scores[c.symbol] != null ? scores[c.symbol] : '—'"></span>
+              <span class="ring-n text-[10px]" x-text="scores[c.symbol] != null ? scores[c.symbol] : '-'"></span>
             </div>
           </div>
         </div>
