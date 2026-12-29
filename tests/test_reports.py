@@ -83,7 +83,7 @@ class _FakeMarketData:
 
     async def fetch_klines(self, symbol: str, interval: str, limit: int = 200):
         del symbol, limit
-        return {"15m": self._m15, "1h": self._h1, "4h": self._h4}[interval]
+        return {"15m": self._m15, "1h": self._h1, "4h": self._h4}.get(interval, [])
 
     def get_live_quotes(self, symbols: list[str]):
         return {s: {"last_price": self._px} for s in symbols}
