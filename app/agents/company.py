@@ -383,6 +383,7 @@ def process_signal_pipeline(
     candles_1h: list[dict[str, Any]],
     candles_4h: list[dict[str, Any]],
     market_price: float,
+    candles_1d: list[dict[str, Any]] | None = None,
     strategies: list[dict[str, Any]] | tuple[dict[str, Any], ...] | None = None,
     btc_gate: dict[str, Any] | None = None,
     intel: dict[str, Any] | None = None,
@@ -405,7 +406,7 @@ def process_signal_pipeline(
 
     sig, veto = evaluate_symbol_with_reason(
         symbol, candles_15m, candles_1h, candles_4h,
-        strategies=strategies, now_ms=now_ms, btc_gate=btc_gate, intel=intel, btc_candles_15m=btc_candles_15m,
+        strategies=strategies, now_ms=now_ms, btc_gate=btc_gate, intel=intel, btc_candles_15m=btc_candles_15m, candles_1d=candles_1d,
     )
     if sig is None:
         if veto:
@@ -420,11 +421,16 @@ def process_signal_pipeline(
     _record_run(conn, "Algorithm Reader", "OK", f"{symbol} vol={sig['score_breakdown'].get('volume_ratio')} intel={idelta:+d} {','.join(itags) or 'none'}")
     _record_run(conn, "Signal Maker", "OK", f"{symbol} {sig['side']} ({sig['tier']}) score={sig['score']}.")
 
+    if fear_greed is not None and int(fear_greed) <= 20 and str(sig.get("side", "")).upper() == "LONG":
+        _record_message(conn, "CRO", "Signal Maker", "VETO", f"{symbol} LONG blocked: extreme_fear_fg_{fear_greed}")
+        return {"symbol": symbol, "signal": None, "veto_reason": f"extreme_fear_fg_{fear_greed}", "A": "extreme_fear_long_blocked", "B": "extreme_fear_long_blocked"}
+
     sname = str(sig.get("strategy_name", ""))
     sparams = sig.get("params") if isinstance(sig.get("params"), dict) else None
     _spiv = str((sparams or {}).get("interval", "")).lower()
     _is4h = (_spiv == "4h" or (_spiv != "1h" and "@1h" not in sname.lower() and "_1h_" not in sname.lower() and ("_4h_" in sname.lower() or "@4h" in sname.lower() or "turtle" in sname.lower())))
-    _tm_bars = candles_4h if (_is4h and len(candles_4h) >= 80) else candles_1h
+    _is1d = ("@1d" in sname.lower() or "_1d_" in sname.lower() or _spiv == "1d")
+    _tm_bars = (candles_1d if (_is1d and candles_1d and len(candles_1d) >= 80) else (candles_4h if (_is4h and len(candles_4h) >= 80) else candles_1h))
     tm_a = run_time_machine(_tm_bars, side=str(sig["side"]), strategy_name=sname, params=sparams, strict_min_samples=False, max_hold_bars=18, now_ms=now_ms)
     if not tm_a["passed"]:
         _record_message(conn, "CRO", "Signal Maker", "VETO", f"{symbol} rejected by Time Machine: {tm_a['reason']}")

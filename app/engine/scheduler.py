@@ -103,6 +103,8 @@ def _eval_active_exit_signal(
 
     # 2) Closed-candle EMA20 reversal (profit >= +0.40R) or EMA20xEMA50 flip after >= 3 bars
     sn = str(trade_row["strategy_name"] or "").lower()
+    if "@1d" in sn or "_1d_" in sn:
+        return None
     is_4h = ("@1h" not in sn and "_1h_" not in sn and ("_4h_" in sn or "@4h" in sn))
     bars = drop_unclosed_candles(candles_4h if is_4h else candles_1h)
     if len(bars) < 55:
@@ -233,6 +235,14 @@ class AutonomousScheduler:
         for osym in self._collect_open_symbols():
             if osym not in prio:
                 prio.append(osym)
+        with get_connection(db_file, ensure_wal=False) as conn:
+            has_univ = conn.execute(
+                "SELECT 1 FROM shadow_strategies WHERE status='PROMOTED' AND (params_json NOT LIKE '%\"symbol\": \"%' OR params_json LIKE '%\"symbol\": \"\"%') LIMIT 1;"
+            ).fetchone() is not None
+        if has_univ:
+            for s in syms:
+                if s not in prio: prio.append(s)
+            return prio
         extra = [s for s in rot if s not in prio][:12]
         return prio + extra
 
@@ -378,6 +388,7 @@ class AutonomousScheduler:
                 c15 = await self._market.fetch_klines(sym, "15m", limit=160)
                 c1h = await self._market.fetch_klines(sym, "1h", limit=210)
                 c4h = await self._market.fetch_klines(sym, "4h", limit=260)
+                c1d = await self._market.fetch_klines(sym, "1d", limit=80)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -386,9 +397,11 @@ class AutonomousScheduler:
             if not c15 or not c1h or not c4h:
                 continue
 
-            atr_val = _compute_atr_15m(c15)
-            if atr_val is not None:
-                self._atr_map[sym] = atr_val
+            for _tfk, _csrc in (("15m", c15), ("1h", c1h), ("4h", c4h), ("1d", c1d)):
+                _av = _compute_atr_15m(_csrc)
+                if _av is not None: self._atr_map[f"{sym}:{_tfk}"] = _av
+            atr_val = self._atr_map.get(f"{sym}:15m")
+            if atr_val is not None: self._atr_map[sym] = atr_val
 
             q = quotes.get(sym, {})
             market_price = float(q["last_price"]) if q.get("last_price") else float(c15[-1]["close"])
@@ -396,7 +409,7 @@ class AutonomousScheduler:
             # Lazy deep intel: fetch OI/whale/retail/taker/depth ONLY if candle setup triggers
             intel_data = None
             if cfg.enable_live_feeds:
-                pre_sig = evaluate_symbol(sym, c15, c1h, c4h, strategies=promoted_strats or None, btc_candles_15m=b15)
+                pre_sig = evaluate_symbol(sym, c15, c1h, c4h, strategies=promoted_strats or None, btc_candles_15m=b15, candles_1d=c1d)
                 _needs_intel = any(str(s.get('params',{}).get('base_strategy', s.get('name',''))) in ('funding_mean_reversion_v1','oi_divergence_continuation_v1') for s in (promoted_strats or []))
                 if pre_sig is not None or _needs_intel:
                     try:
@@ -437,7 +450,8 @@ class AutonomousScheduler:
                                     self._emit_trade_events_notifications(conn, _evg)
                     res = process_signal_pipeline(
                         conn, symbol=sym, candles_15m=c15, candles_1h=c1h, candles_4h=c4h,
-                        market_price=market_price, strategies=promoted_strats or None,
+                        market_price=market_price,
+                        candles_1d=c1d, strategies=promoted_strats or None,
                         btc_gate=btc_gate, intel=intel_data, btc_candles_15m=b15, fear_greed=self._intel.get_fear_greed(), tz_name=cfg.timezone,
                     )
                     sig = res.get("signal")
@@ -475,7 +489,7 @@ class AutonomousScheduler:
                             )
                         dispatch_pending_notifications(conn)
                     for ts in testing_strats:
-                        s_sig = evaluate_symbol(sym, c15, c1h, c4h, strategies=[ts], btc_gate=btc_gate, intel=intel_data, btc_candles_15m=b15)
+                        s_sig = evaluate_symbol(sym, c15, c1h, c4h, strategies=[ts], btc_gate=btc_gate, intel=intel_data, btc_candles_15m=b15, candles_1d=c1d)
                         if s_sig is not None and open_shadow_trade(conn, ts["id"], s_sig, market_price=market_price).get("opened"):
                             os_ += 1
                     return s_cnt, oa, ob, os_
@@ -655,6 +669,7 @@ class AutonomousScheduler:
 
 
     async def maybe_run_5day_auto_discover(self) -> dict[str, Any] | None:
+        return {"checked": 0, "promoted": 0, "disabled": "anti_overfit"}
         """Every 5 days: backtest up to 6 newly eligible safe coins (4h + 1h MAKER) and auto-promote strict winners."""
         cfg = self._cfg()
         if not cfg.enable_live_feeds or not cfg.db_file.is_file():

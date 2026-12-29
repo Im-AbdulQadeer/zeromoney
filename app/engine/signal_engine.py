@@ -281,7 +281,7 @@ def compute_trade_levels(
     cfg = params or {}
     sl_mult = max(1.5, float(cfg.get("atr_sl_mult", 1.5)))
     tp1_rr = max(1.5, float(cfg.get("tp1_rr", 1.5)))
-    tp2_rr = max(2.2, min(float(cfg.get("tp2_rr", 2.5)), 4.0))
+    tp2_rr = max(2.2, min(float(cfg.get("tp2_rr", 2.5)), 6.5))
 
     stop_dist = sl_mult * atr_val
     stop_dist_pct = stop_dist / entry
@@ -701,6 +701,77 @@ def _eval_macd_trend_continuation(
     return {"vol_ratio": vr, "timing_pts": 18.0, "rules": ["macd_hist_flip_short", "ema200_macro_ok"], "cm": cm}
 
 
+def _eval_rsi_bb_mean_reversion(
+    side: str, opens: np.ndarray, highs: np.ndarray, lows: np.ndarray,
+    closes: np.ndarray, volumes: np.ndarray, regime_info: dict[str, Any],
+    params: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    cfg = params or {}
+    if float(regime_info.get("adx_1h", 0.0)) > float(cfg.get("adx_max", 24.0)):
+        return None
+    bb_len = int(cfg.get("bb_len", 20))
+    bb_std = float(cfg.get("bb_std", 2.0))
+    if closes.shape[0] < max(bb_len + 5, 30):
+        return None
+    bb_u, _bm, bb_l, _bw = bollinger_bands(closes, bb_len, bb_std)
+    cu, clb = _last_finite(bb_u), _last_finite(bb_l)
+    rv = _last_finite(rsi(closes, 14))
+    vr = volume_ratio_prior(volumes, 20)
+    if cu is None or clb is None or rv is None or vr is None:
+        return None
+    o, h, lo, c = float(opens[-1]), float(highs[-1]), float(lows[-1]), float(closes[-1])
+    cm = candle_metrics(o, h, lo, c)
+    if side == "LONG":
+        if not (lo <= clb and c > clb and rv <= float(cfg.get("rsi_low", 34.0)) and c >= o):
+            return None
+        return {"vol_ratio": vr, "timing_pts": 19.0, "rules": ["rsi_bb_oversold_reclaim"], "cm": cm}
+    if not (h >= cu and c < cu and rv >= float(cfg.get("rsi_high", 66.0)) and c <= o):
+        return None
+    return {"vol_ratio": vr, "timing_pts": 19.0, "rules": ["rsi_bb_overbought_reject"], "cm": cm}
+
+
+def _eval_turtle_55_daily(
+    side: str, opens: np.ndarray, highs: np.ndarray, lows: np.ndarray,
+    closes: np.ndarray, volumes: np.ndarray, regime_info: dict[str, Any],
+    params: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if closes.shape[0] < 57:
+        return None
+    ph, pl = donchian_prior(highs, lows, period=55)
+    vr = volume_ratio_prior(volumes, 20)
+    if ph is None or pl is None or vr is None:
+        return None
+    o, h, lo, c = float(opens[-1]), float(highs[-1]), float(lows[-1]), float(closes[-1])
+    cm = candle_metrics(o, h, lo, c)
+    if side == "LONG":
+        if c <= ph: return None
+        return {"vol_ratio": vr, "timing_pts": 20.0, "rules": ["turtle_55_daily_high_break"], "cm": cm}
+    if c >= pl: return None
+    return {"vol_ratio": vr, "timing_pts": 20.0, "rules": ["turtle_55_daily_low_break"], "cm": cm}
+
+
+def _eval_wickless_daily(
+    side: str, opens: np.ndarray, highs: np.ndarray, lows: np.ndarray,
+    closes: np.ndarray, volumes: np.ndarray, regime_info: dict[str, Any],
+    params: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if closes.shape[0] < 52:
+        return None
+    e50 = _last_finite(ema(closes, 50))
+    vr = volume_ratio_prior(volumes, 20)
+    if e50 is None or vr is None:
+        return None
+    o, h, lo, c = float(opens[-1]), float(highs[-1]), float(lows[-1]), float(closes[-1])
+    cm = candle_metrics(o, h, lo, c)
+    if float(cm["range_abs"]) <= 0.0:
+        return None
+    if side == "LONG":
+        if not (c > o and float(cm["lower_wick_pct"]) <= 0.05 and c > e50): return None
+        return {"vol_ratio": vr, "timing_pts": 19.0, "rules": ["wickless_daily_bull"], "cm": cm}
+    if not (c < o and float(cm["upper_wick_pct"]) <= 0.05 and c < e50): return None
+    return {"vol_ratio": vr, "timing_pts": 19.0, "rules": ["wickless_daily_bear"], "cm": cm}
+
+
 _STRATEGY_EVALUATORS = {
     "mtf_ema_pullback_v1": _eval_mtf_ema_pullback,
     "donchian_breakout_v1": _eval_donchian_breakout,
@@ -712,6 +783,9 @@ _STRATEGY_EVALUATORS = {
     "ema200_trend_pullback_v1": _eval_ema200_trend_pullback,
     "donchian_4h_turtle_v1": _eval_donchian_4h_turtle,
     "macd_trend_continuation_v1": _eval_macd_trend_continuation,
+    "rsi_bb_mean_reversion_v1": _eval_rsi_bb_mean_reversion,
+    "turtle_55_daily_v1": _eval_turtle_55_daily,
+    "wickless_daily_v1": _eval_wickless_daily,
 }
 
 
@@ -726,6 +800,7 @@ def evaluate_symbol_with_reason(
     btc_gate: dict[str, Any] | None = None,
     intel: dict[str, Any] | None = None,
     btc_candles_15m: list[dict[str, Any]] | None = None,
+    candles_1d: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Evaluate closed MTF candles across all 7 families with BTC Gate + Intel."""
     sym = symbol.upper().strip()
@@ -750,15 +825,16 @@ def evaluate_symbol_with_reason(
     regime, htf_bias = str(regime_info["regime"]), str(regime_info["htf_bias"])
     _reg_reason = str(regime_info.get("reason") or "")
     _is_wick_only = (regime == "HIGH_VOL_SPIKE" and _reg_reason != "range_spike_gt_3.2_atr")
+    _has_1d_strat = any("@1d" in str(s.get("name","")).lower() or "_1d_" in str(s.get("name","")).lower() or str((s.get("params") or {}).get("interval","")).lower()=="1d" for s in strats_all)
     _has_1h_wick_ok = any(
         ("@1h" in str(s.get("name", "")).lower() or str((s.get("params") or {}).get("interval", "")).lower() == "1h")
         and ("365d" in str(s.get("name", "")).lower() or str(s.get("name", "")).lower().startswith("wf_"))
         for s in strats_all
     )
-    if regime == "HIGH_VOL_SPIKE" and not _has_4h_strat and not (_is_wick_only and _has_1h_wick_ok):
+    if regime == "HIGH_VOL_SPIKE" and not _has_4h_strat and not _has_1d_strat and not (_is_wick_only and _has_1h_wick_ok):
         return None, "high_vol_spike"
     htf_ok = (regime not in ("CHOPPY_RANGE", "HIGH_VOL_SPIKE")) and htf_bias in ("BULL", "BEAR")
-    if not htf_ok and not _has_4h_strat and not (_is_wick_only and _has_1h_wick_ok):
+    if not htf_ok and not _has_4h_strat and not _has_1d_strat and not (_is_wick_only and _has_1h_wick_ok):
         return None, ("high_vol_spike" if regime == "HIGH_VOL_SPIKE" else None)
 
     side: str | None = ("LONG" if htf_bias == "BULL" else "SHORT") if htf_ok else None
@@ -781,6 +857,13 @@ def evaluate_symbol_with_reason(
     atr_1h_e = _last_finite(atr(h1h, l1h, cl1h, 14))
     o4h, h4h, l4h, cl4h, v4h = _extract_ohlcv(c4h)
     atr_4h_e = _last_finite(atr(h4h, l4h, cl4h, 14))
+    c1d = drop_unclosed_candles(candles_1d or [], now_ms=ref_ms)
+    if len(c1d) >= 20:
+        o1d, h1d, l1d, cl1d, v1d = _extract_ohlcv(c1d)
+        atr_1d_e = _last_finite(atr(h1d, l1d, cl1d, 14))
+    else:
+        o1d = h1d = l1d = cl1d = v1d = np.array([], dtype=np.float64)
+        atr_1d_e = None
 
     b15_closed = drop_unclosed_candles(btc_candles_15m, now_ms=ref_ms) if btc_candles_15m else None
     best: dict[str, Any] | None = None
@@ -802,11 +885,55 @@ def evaluate_symbol_with_reason(
             continue
         sn_l = strat_name.lower()
         _piv = str(params.get('interval', '')).lower()
-        _is4h_s = (_piv == '4h' or (_piv != '1h' and '@1h' not in sn_l and ('_4h_' in sn_l or '@4h' in sn_l))) and bool(atr_4h_e)
+        _is1d_s = (_piv == '1d' or '@1d' in sn_l or '_1d_' in sn_l) and bool(atr_1d_e) and len(c1d) >= 57
+        _is4h_s = (not _is1d_s) and (_piv == '4h' or (_piv != '1h' and '@1h' not in sn_l and ('_4h_' in sn_l or '@4h' in sn_l))) and bool(atr_4h_e)
         _is_wick_1h_s = (_is_wick_only and ('@1h' in sn_l or _piv == '1h') and ('365d' in sn_l or sn_l.startswith('wf_')) and bool(atr_1h_e))
-        if not htf_ok and not _is4h_s and not _is_wick_1h_s:
+        if not htf_ok and not _is4h_s and not _is1d_s and not _is_wick_1h_s:
             continue
-        if _is4h_s:
+        if _is1d_s:
+            _dx1d_arr, _, _ = adx(h1d, l1d, cl1d, 14)
+            _dx1d = _last_finite(_dx1d_arr) or 22.0
+            _s_reg_1d = "STRONG_TREND" if _dx1d >= 25.0 else "MODERATE_TREND"
+            _hit1d = _side1d = None
+            for _cand_s in ("LONG", "SHORT"):
+                _sr = {**regime_info, "regime": _s_reg_1d, "htf_bias": "BULL" if _cand_s == "LONG" else "BEAR", "adx_1h": float(_dx1d)}
+                _th = evaluator(_cand_s, o1d, h1d, l1d, cl1d, v1d, _sr, params)
+                if _th is not None:
+                    _hit1d, _side1d, s_regime, s_regime_info = _th, _cand_s, _s_reg_1d, _sr
+                    break
+            if _hit1d is None or _side1d is None:
+                continue
+            s_side = _side1d
+            if btc_gate and sym != "BTCUSDT":
+                if s_side == "LONG" and bool(btc_gate.get("block_alt_long")): continue
+                if s_side == "SHORT" and bool(btc_gate.get("block_alt_short")): continue
+            _iok, _iveto, s_intel_delta, s_intel_tags = evaluate_intel_adjustment(s_side, intel)
+            if not _iok: continue
+            tf_lbl, op_a, hi_a, lo_a, cl_a, vo_a, e_atr, e_px, hit = '1d', o1d, h1d, l1d, cl1d, v1d, atr_1d_e, float(cl1d[-1]), _hit1d
+        elif _is4h_s and base_name == "rsi_bb_mean_reversion_v1":
+            if atr_4h_e and (float(h4h[-1]) - float(l4h[-1])) > 3.2 * float(atr_4h_e):
+                continue
+            _dx4_arr, _, _ = adx(h4h, l4h, cl4h, 14)
+            _dx4 = _last_finite(_dx4_arr)
+            if _dx4 is None: continue
+            _s_reg_4 = "STRONG_TREND" if _dx4 >= 25.0 else ("MODERATE_TREND" if _dx4 >= 18.0 else "WEAK_TREND")
+            _hit_r = _side_r = None
+            for _cand_s in ("LONG", "SHORT"):
+                _sr = {**regime_info, "regime": _s_reg_4, "htf_bias": "BULL" if _cand_s == "LONG" else "BEAR", "adx_1h": float(_dx4)}
+                _th = evaluator(_cand_s, o4h, h4h, l4h, cl4h, v4h, _sr, params)
+                if _th is not None:
+                    _hit_r, _side_r, s_regime, s_regime_info = _th, _cand_s, _s_reg_4, _sr
+                    break
+            if _hit_r is None or _side_r is None:
+                continue
+            s_side = _side_r
+            if btc_gate and sym != "BTCUSDT":
+                if s_side == "LONG" and bool(btc_gate.get("block_alt_long")): continue
+                if s_side == "SHORT" and bool(btc_gate.get("block_alt_short")): continue
+            _iok, _iveto, s_intel_delta, s_intel_tags = evaluate_intel_adjustment(s_side, intel)
+            if not _iok: continue
+            tf_lbl, op_a, hi_a, lo_a, cl_a, vo_a, e_atr, e_px, hit = '4h', o4h, h4h, l4h, cl4h, v4h, atr_4h_e, float(cl4h[-1]), _hit_r
+        elif _is4h_s:
             if atr_4h_e and (float(h4h[-1]) - float(l4h[-1])) > 3.2 * float(atr_4h_e):
                 continue
             _e20_4 = _last_finite(ema(cl4h, 20))
@@ -848,13 +975,17 @@ def evaluate_symbol_with_reason(
             if side is None:
                 continue
             s_side, s_regime, s_regime_info, s_intel_delta, s_intel_tags = side, regime, regime_info, intel_delta, intel_tags
-        if _is4h_s:
+        if _is1d_s or (_is4h_s and base_name == 'rsi_bb_mean_reversion_v1'):
+            pass
+        elif _is4h_s:
             tf_lbl, op_a, hi_a, lo_a, cl_a, vo_a, e_atr, e_px = '4h', o4h, h4h, l4h, cl4h, v4h, atr_4h_e, float(cl4h[-1])
         elif ('_1h_' in sn_l or '@1h' in sn_l or str(params.get('interval', '')) == '1h') and atr_1h_e:
             tf_lbl, op_a, hi_a, lo_a, cl_a, vo_a, e_atr, e_px = '1h', o1h, h1h, l1h, cl1h, v1h, atr_1h_e, float(cl1h[-1])
         else:
             tf_lbl, op_a, hi_a, lo_a, cl_a, vo_a, e_atr, e_px = '15m', o15, h15, l15, cl15, v15, atr_15, float(cl15[-1])
-        if evaluator in (_eval_funding_mean_reversion, _eval_oi_divergence_continuation):
+        if _is1d_s or (_is4h_s and base_name == 'rsi_bb_mean_reversion_v1'):
+            pass
+        elif evaluator in (_eval_funding_mean_reversion, _eval_oi_divergence_continuation):
             hit = evaluator(s_side, op_a, hi_a, lo_a, cl_a, vo_a, s_regime_info, params, intel=intel)
         elif evaluator is _eval_btc_relative_strength:
             hit = None if sym == 'BTCUSDT' else evaluator(s_side, op_a, hi_a, lo_a, cl_a, vo_a, s_regime_info, params, btc_candles_15m=b15_closed)
@@ -905,11 +1036,12 @@ def evaluate_symbol(
     btc_gate: dict[str, Any] | None = None,
     intel: dict[str, Any] | None = None,
     btc_candles_15m: list[dict[str, Any]] | None = None,
+    candles_1d: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     return evaluate_symbol_with_reason(
         symbol, candles_15m, candles_1h, candles_4h,
         strategies=strategies, now_ms=now_ms, btc_gate=btc_gate,
-        intel=intel, btc_candles_15m=btc_candles_15m,
+        intel=intel, btc_candles_15m=btc_candles_15m, candles_1d=candles_1d,
     )[0]
 
 

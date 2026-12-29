@@ -243,7 +243,7 @@ def evaluate_order_risk(
         try:
             _el, _eh = float(signal["entry_low"]), float(signal["entry_high"])
             _smid = (_el + _eh) * 0.5
-            if _smid > 0.0 and abs(entry - _smid) > max(abs(_eh - _el) * 2.5, entry * 0.010):
+            if _smid > 0.0 and abs(entry - _smid) > min(max(abs(_eh - _el) * 2.0, entry * 0.004), entry * 0.008):
                 return {"approved": False, "reason": "entry_price_drifted_from_signal"}
         except (TypeError, ValueError):
             pass

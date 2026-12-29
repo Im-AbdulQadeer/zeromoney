@@ -66,8 +66,6 @@
         <button type="button" class="chip chip-lg cursor-pointer" :class="ind.ema ? 'chip-ice' : ''" @click="toggleInd('ema')">EMA 20 / 50</button>
         <button type="button" class="chip chip-lg cursor-pointer" :class="ind.rsi ? 'chip-gold' : ''" @click="toggleInd('rsi')">RSI 14</button>
         <button type="button" class="chip chip-lg cursor-pointer" :class="ind.macd ? 'chip-up' : ''" @click="toggleInd('macd')">MACD 12·26·9</button>
-        <button type="button" class="chip chip-lg cursor-pointer" :class="ind.ut ? 'chip-up' : ''" @click="toggleInd('ut')">UT Bot (1h)</button>
-        <button type="button" class="chip chip-lg cursor-pointer" :class="ind.st ? 'chip-down' : ''" @click="toggleInd('st')">Supertrend (1d)</button>
         <button type="button" class="chip chip-lg cursor-pointer" :class="ind.bos ? 'chip-ice' : ''" @click="toggleInd('bos')">MTF BOS (4h)</button>
         <button type="button" x-show="openTrades.length > 0" x-cloak class="chip chip-lg cursor-pointer" :class="showTradeLines ? 'chip-gold' : ''" @click="showTradeLines = !showTradeLines; drawTradeLines()">Trade Lines</button>
       </div>
@@ -473,7 +471,7 @@
           const upnl = (Number(t.realized_pnl) || 0) + (curP > 0 && qty > 0 ? (t.side === "LONG" ? (curP - ep) : (ep - curP)) * qty : 0);
           const pTxt = (upnl >= 0 ? "+$" : "-$") + Math.abs(upnl).toFixed(2);
           if (ep > 0) CH.tradeLines.push(CH.candle.createPriceLine({ price: ep, color: th.ice, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: `${t.account_id} ${t.side} ${pTxt}` }));
-          if (sl > 0) CH.tradeLines.push(CH.candle.createPriceLine({ price: sl, color: th.down, lineWidth: 1, lineStyle: 3, axisLabelVisible: true, title: `${t.account_id} ${t.profit_locked ? "LOCK" : "SL"}` }));
+          if (sl > 0) CH.tradeLines.push(CH.candle.createPriceLine({ price: sl, color: th.down, lineWidth: 1, lineStyle: 3, axisLabelVisible: true, title: `${t.account_id} ${(t.profit_locked || (t.side === "LONG" ? sl > ep : (sl > 0 && sl < ep))) ? "LOCK" : "SL"}` }));
           if (t.tp1 && Number(t.tp1) > 0) CH.tradeLines.push(CH.candle.createPriceLine({ price: Number(t.tp1), color: th.up, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: `${t.account_id} TP1` }));
           if (t.tp2 && Number(t.tp2) > 0) CH.tradeLines.push(CH.candle.createPriceLine({ price: Number(t.tp2), color: th.up, lineWidth: 2, lineStyle: 0, axisLabelVisible: true, title: `${t.account_id} TP2` }));
         }
@@ -483,8 +481,8 @@
         for (const ln of CH.bosLines) { try { CH.candle.removePriceLine(ln); } catch (_) {} }
         CH.bosLines = [];
         let allMarks = [];
-        const showUt = this.indicatorsOn && this.ind.ut;
-        const showSt = this.indicatorsOn && this.ind.st;
+        const showUt = false;
+        const showSt = false;
         const showBos = this.indicatorsOn && this.ind.bos;
         if (CH.ut) CH.ut.applyOptions({ visible: showUt });
         if (CH.st) CH.st.applyOptions({ visible: showSt });

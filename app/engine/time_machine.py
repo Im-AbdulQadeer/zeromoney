@@ -249,6 +249,8 @@ def evaluate_replay_stats(
             passed, reason = False, f"excess_drawdown_{max_dd:.2f}pct"
     elif strict_min_samples:
         passed, reason = False, f"insufficient_samples_{count}_lt_{min_trades}"
+    elif count >= 2 and net_pnl < 0.0 and pf < 0.75:
+        passed, reason = False, f"negative_sample_pf_{pf:.2f}"
     else:
         reason = "insufficient_samples_neutral"
     return {
@@ -266,6 +268,12 @@ def _resolve_strategy_family(strategy_name: str | None, params: dict[str, Any] |
         return "ema200_trend_pullback_v1"
     if "macd" in raw:
         return "macd_trend_continuation_v1"
+    if "turtle_55" in raw:
+        return "turtle_55_daily_v1"
+    if "wickless" in raw:
+        return "wickless_daily_v1"
+    if "rsi_bb" in raw:
+        return "rsi_bb_mean_reversion_v1"
     if "turtle" in raw:
         return "donchian_4h_turtle_v1"
     if "sweep" in raw or "reclaim" in raw:
@@ -314,7 +322,7 @@ def run_time_machine(
     cfg = params or {}
     sl_mult = max(1.5, float(cfg.get("atr_sl_mult", 2.0)))
     tp1_rr = max(1.5, float(cfg.get("tp1_rr", 1.5)))
-    tp2_rr = max(2.2, min(float(cfg.get("tp2_rr", 2.6)), 4.0))
+    tp2_rr = max(2.2, min(float(cfg.get("tp2_rr", 2.6)), 6.5))
     partial_pct = float(cfg.get("partial_close_pct", 0.5))
     trail_mult = max(1.0, float(cfg.get("trail_atr_mult", 1.3)))
     adx_min = max(18.0, float(cfg.get("adx_min", 18.0)))
@@ -350,7 +358,7 @@ def run_time_machine(
         cl, op, lo, hi = float(closes[i]), float(opens[i]), float(lows[i]), float(highs[i])
         e200_v = float(ema200[i]) if (ema200 is not None and math.isfinite(float(ema200[i]))) else None
         triggered = False
-        if dx >= adx_min and av > 0.0:
+        if (dx >= adx_min or family in ('rsi_bb_mean_reversion_v1', 'turtle_55_daily_v1', 'wickless_daily_v1')) and av > 0.0:
             if family == "ema200_trend_pullback_v1" and e200_v is not None:
                 if side_u == "LONG":
                     triggered = bool(ef > es > e200_v and min(lo, float(lows[i - 1])) <= ef * 1.006 and cl >= ef and cl >= op and 42.0 <= rv <= 64.0)
@@ -363,6 +371,17 @@ def run_time_machine(
                         triggered = bool(cl > e200_v and ef > es and hp <= 0.0 < hn and cl >= op)
                     else:
                         triggered = bool(cl < e200_v and ef < es and hp >= 0.0 > hn and cl <= op)
+            elif family == "turtle_55_daily_v1":
+                ph, pl = donchian_prior(highs[: i + 1], lows[: i + 1], period=55)
+                if ph is not None and pl is not None:
+                    triggered = bool(cl > ph) if side_u == "LONG" else bool(cl < pl)
+            elif family == "wickless_daily_v1" and i >= 51:
+                rng = max(1e-12, hi - lo)
+                triggered = bool(cl > op and (min(op, cl) - lo) / rng <= 0.05 and cl > es) if side_u == "LONG" else bool(cl < op and (hi - max(op, cl)) / rng <= 0.05 and cl < es)
+            elif family == "rsi_bb_mean_reversion_v1":
+                _bu, _bm, _bl, _bw = bollinger_bands(closes, bb_len, bb_std)
+                if math.isfinite(float(_bu[i])) and math.isfinite(float(_bl[i])):
+                    triggered = bool(lo <= float(_bl[i]) and cl > float(_bl[i]) and rv <= 34.0 and cl >= op) if side_u == "LONG" else bool(hi >= float(_bu[i]) and cl < float(_bu[i]) and rv >= 66.0 and cl <= op)
             elif family == "donchian_4h_turtle_v1":
                 ph, pl = donchian_prior(highs[: i + 1], lows[: i + 1], period=ch_len)
                 if ph is not None and pl is not None:

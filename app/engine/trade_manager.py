@@ -145,7 +145,7 @@ def open_paper_trade(
     _sdist = abs(entry_fill - sl)
     _sp = signal.get("params") if isinstance(signal.get("params"), dict) else {}
     _tp1_rr = max(1.5, float(_sp.get("tp1_rr", 1.5)))
-    _tp2_rr = max(2.2, min(float(_sp.get("tp2_rr", signal.get("rr") or 2.6)), 4.0))
+    _tp2_rr = max(2.2, min(float(_sp.get("tp2_rr", signal.get("rr") or 2.6)), 6.5))
     if _sdist > 0.0:
         tp1 = round((entry_fill + _tp1_rr * _sdist) if side == "LONG" else (entry_fill - _tp1_rr * _sdist), 8)
         tp2 = round((entry_fill + _tp2_rr * _sdist) if side == "LONG" else (entry_fill - _tp2_rr * _sdist), 8)
@@ -460,7 +460,8 @@ def manage_open_trades(
             continue
 
         # 2) TP1 PROFIT LOCK (partial close + move SL to fee-covered Break-Even)
-        if not profit_locked and tp1 is not None:
+        _skip_partial = ("@1d" in str(trade["strategy_name"] or "").lower() or "_1d_" in str(trade["strategy_name"] or "").lower())
+        if not profit_locked and not _skip_partial and tp1 is not None:
             tp1_hit = (price >= tp1) if side == "LONG" else (price <= tp1)
             if tp1_hit:
                 close_qty = rem_qty * partial_pct
@@ -516,8 +517,11 @@ def manage_open_trades(
                 continue
 
         # 4) ATR TRAILING STOP (ratchets forward ONLY once profit is locked)
-        if profit_locked and sym in atrs:
-            atr_val = float(atrs[sym])
+        _sn_t = str(trade["strategy_name"] or "").lower()
+        _tf_t = "1d" if ("@1d" in _sn_t or "_1d_" in _sn_t) else ("4h" if ("@1h" not in _sn_t and "_1h_" not in _sn_t and ("@4h" in _sn_t or "_4h_" in _sn_t or "turtle" in _sn_t)) else ("1h" if ("@1h" in _sn_t or "_1h_" in _sn_t) else "15m"))
+        _atr_raw = atrs.get(f"{sym}:{_tf_t}") or atrs.get(sym)
+        if profit_locked and _atr_raw is not None:
+            atr_val = float(_atr_raw)
             if math.isfinite(atr_val) and atr_val > 0.0:
                 candidate = (price - trail_atr_mult * atr_val) if side == "LONG" else (price + trail_atr_mult * atr_val)
                 improved = (candidate > stop_loss) if side == "LONG" else (candidate < stop_loss)
@@ -580,8 +584,8 @@ def manage_open_trades(
         if opened_dt is not None:
             age = now - opened_dt
             _sn_l = str(trade["strategy_name"] or "").lower()
-            _eff_h = 36 if ("@1h" not in _sn_l and "_1h_" not in _sn_l and ("_4h_" in _sn_l or "@4h" in _sn_l or "turtle" in _sn_l)) else max(1, int(max_hold_hours))
-            _eff_r = 48 if _eff_h == 36 else MAX_LOCKED_RUNNER_HOURS
+            _eff_h = 1080 if ("@1d" in _sn_l or "_1d_" in _sn_l) else (36 if ("@1h" not in _sn_l and "_1h_" not in _sn_l and ("_4h_" in _sn_l or "@4h" in _sn_l or "turtle" in _sn_l)) else max(1, int(max_hold_hours)))
+            _eff_r = 1080 if _eff_h == 1080 else (48 if _eff_h == 36 else MAX_LOCKED_RUNNER_HOURS)
             if not profit_locked and _eff_h < 36 and age >= timedelta(hours=10):
                 _isl = float(trade["initial_stop_loss"] or stop_loss) if "initial_stop_loss" in trade.keys() else stop_loss
                 _idist = abs(entry_fill - _isl)
