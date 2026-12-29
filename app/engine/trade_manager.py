@@ -142,8 +142,16 @@ def open_paper_trade(
     entry_fee = qty * entry_fill * (MAKER_FEE_PCT if _is_maker else TAKER_FEE_PCT)
 
     sl = float(signal["stop_loss"])
-    tp1 = float(signal["tp1"]) if signal.get("tp1") is not None else None
-    tp2 = float(signal["tp2"]) if signal.get("tp2") is not None else None
+    _sdist = abs(entry_fill - sl)
+    _sp = signal.get("params") if isinstance(signal.get("params"), dict) else {}
+    _tp1_rr = max(1.5, float(_sp.get("tp1_rr", 1.5)))
+    _tp2_rr = max(2.2, min(float(_sp.get("tp2_rr", signal.get("rr") or 2.6)), 4.0))
+    if _sdist > 0.0:
+        tp1 = round((entry_fill + _tp1_rr * _sdist) if side == "LONG" else (entry_fill - _tp1_rr * _sdist), 8)
+        tp2 = round((entry_fill + _tp2_rr * _sdist) if side == "LONG" else (entry_fill - _tp2_rr * _sdist), 8)
+    else:
+        tp1 = float(signal["tp1"]) if signal.get("tp1") is not None else None
+        tp2 = float(signal["tp2"]) if signal.get("tp2") is not None else None
 
     cur = conn.execute(
         """
@@ -540,17 +548,28 @@ def manage_open_trades(
         if _ext_reason in ("SMART_REVERSAL", "TREND_FLIP_EXIT", "BTC_PROTECT_EXIT") and rem_qty > 0.0:
             events.append(_finalize_trade_close(conn, trade, raw_exit_price=price, exit_reason=_ext_reason, now=now))
             continue
-        if not profit_locked and _idist_g > 0.0:
+        if _idist_g > 0.0:
             _rnow_g = ((price - entry_fill) if side == "LONG" else (entry_fill - price)) / _idist_g
-            if _rnow_g >= 1.0:
-                _soft_sl = (entry_fill + 0.10 * _idist_g) if side == "LONG" else (entry_fill - 0.10 * _idist_g)
-                _better = (_soft_sl > stop_loss) if side == "LONG" else (_soft_sl < stop_loss)
+            _fpaid = float(trade["funding_paid"] or 0.0) if "funding_paid" in trade.keys() else 0.0
+            _cost_per_u = entry_fill * (MAKER_FEE_PCT + TAKER_FEE_PCT + SLIPPAGE_PCT) + (abs(_fpaid) / max(float(trade["qty"] or 1.0), 1e-9))
+            _lock_off = None
+            if _rnow_g >= 3.0:
+                _lock_off = max(2.0 * _idist_g, _cost_per_u * 1.4)
+            elif _rnow_g >= 2.0:
+                _lock_off = max(1.0 * _idist_g, _cost_per_u * 1.4)
+            elif not profit_locked and _rnow_g >= 1.0:
+                _lock_off = max(0.25 * _idist_g, _cost_per_u * 1.4)
+            if _lock_off is not None:
+                _soft_sl = round((entry_fill + _lock_off) if side == "LONG" else (entry_fill - _lock_off), 8)
+                _cur_sl = round(float(stop_loss), 8)
+                _eps = max(entry_fill * 1e-5, 1e-8)
+                _better = ((_soft_sl - _cur_sl) > _eps) if side == "LONG" else ((_cur_sl - _soft_sl) > _eps)
                 if _better:
                     conn.execute(
                         "UPDATE trades SET stop_loss = ? WHERE id = ? AND account_id = ?;",
-                        (round(_soft_sl, 8), trade["id"], acct),
+                        (_soft_sl, trade["id"], acct),
                     )
-                    stop_loss = round(_soft_sl, 8)
+                    stop_loss = _soft_sl
                     events.append({
                         "trade_id": int(trade["id"]), "account_id": acct, "symbol": sym, "side": side,
                         "event": "SOFT_LOCKED", "new_stop_loss": stop_loss,

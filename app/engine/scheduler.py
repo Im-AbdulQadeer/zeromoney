@@ -460,9 +460,9 @@ class AutonomousScheduler:
                             )
                         elif isinstance(res_a, dict) and res_a.get("reason"):
                             _insert_notification(
-                                conn, account_id="A", audience="OWNER", ntype="signal_dismissed",
+                                conn, account_id="A", audience="ALL", ntype="signal_dismissed",
                                 title=f"[A] Signal Dismissed: {sym}",
-                                body=f"Veto reason: {res_a.get('reason')}",
+                                body="Filtered out by risk controls.",
                                 sentiment="INFO",
                             )
                         if isinstance(res_b, dict) and res_b.get("opened"):

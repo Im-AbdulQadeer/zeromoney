@@ -492,7 +492,7 @@ async def get_public_coin_detail(
     symbol: str,
     request: Request,
     interval: Literal["1m", "5m", "15m", "1h", "4h", "1d"] = Query(default="1h"),
-    limit: int = Query(default=160, ge=20, le=300),
+    limit: int = Query(default=500, ge=20, le=1000),
     user: AuthenticatedUser = Depends(require_auth),
 ) -> dict[str, Any]:
     sym = symbol.upper().strip()

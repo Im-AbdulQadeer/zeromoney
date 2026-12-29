@@ -164,6 +164,8 @@ def _grade_closed_trade(row: sqlite3.Row) -> str:
         return "B"
     if pnl > 0.0:
         return "B"
+    if reason == "PROFIT_LOCK_BE":
+        return "B" if pnl >= 0.0 else "C"
     if abs(pnl) <= 0.15 or reason in {"BREAKEVEN_LOCK", "TIME_STOP"}:
         return "C"
     if reason == "STOP_LOSS":
@@ -341,6 +343,7 @@ def run_trade_management_step(
     *,
     atr_map: dict[str, float] | None = None,
     funding_map: dict[str, float] | None = None,
+    exit_signals: dict[str, str] | None = None,
     record_snapshot: bool = False,
     now_dt: datetime | None = None,
 ) -> list[dict[str, Any]]:
@@ -351,6 +354,7 @@ def run_trade_management_step(
         live_prices,
         atr_map=atr_map,
         funding_map=funding_map,
+        exit_signals=exit_signals,
         record_snapshot=record_snapshot,
         now_dt=now_dt,
     )

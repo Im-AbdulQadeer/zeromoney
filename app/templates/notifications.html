@@ -13,7 +13,6 @@
     </div>
     <div class="flex items-center gap-2">
       <button type="button" @click="enablePush()" class="btn btn-gold btn-sm"><i data-lucide="bell" class="w-3.5 h-3.5"></i>Enable Phone Push</button>
-      <button type="button" @click="readAll()" class="btn btn-sm"><i data-lucide="check" class="w-3.5 h-3.5"></i>Mark All Read</button>
     </div>
   </section>
 
@@ -51,34 +50,179 @@
 
     <div x-show="!prefs.enabled" x-cloak class="text-[12px] px-4 py-2.5 rounded-2xl gold" style="background:rgb(var(--c-gold)/.1);border:1px solid rgb(var(--c-gold)/.28)">The master switch is off. No push alerts will be sent, whatever the toggles below say.</div>
 
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-      {{ prefrow('trade_opened', 'Trade Opened', 'A new paper position was opened.', 'rocket', '') }}
+    <button type="button" @click="prefsOpen = !prefsOpen"
+            class="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl text-left transition cursor-pointer"
+            style="background:var(--surface-2);border:1px solid var(--border)">
+      <div class="flex items-center gap-2.5">
+        <i data-lucide="list-filter" class="w-4 h-4 gold"></i>
+        <span class="text-[13px] font-semibold t-head">Customize alert types</span>
+        <span class="chip chip-gold num" x-text="activeFourCount + ' / 4 on'"></span>
+      </div>
+      <span class="text-[12px] t-muted transition-transform" :style="prefsOpen ? 'transform:rotate(180deg)' : ''">▼</span>
+    </button>
+    <div x-show="prefsOpen" x-cloak class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+      {{ prefrow('signal_created', 'Signal Created', 'A new trade signal appeared.', 'radar', '') }}
+      {{ prefrow('signal_dismissed', 'Signal Dismissed', 'A signal was filtered out by risk controls.', 'x-circle', 'gold') }}
+      {{ prefrow('trade_opened', 'Trade Open', 'A new position was opened.', 'rocket', '') }}
       {{ prefrow('trade_closed', 'Trade Closed', 'A position closed in profit or loss.', 'circle-check', '') }}
-      {{ prefrow('profit_locked', 'Profit Locked', 'Part of the trade closed and the stop moved to break-even.', 'lock', 'gold') }}
-      {{ prefrow('signal_created', 'Signal Created', 'A new signal appeared.', 'radar', '') }}
-      {% if user and user.role == 'OWNER' %}
-      {{ prefrow('signal_dismissed', 'Signal Dismissed', 'A signal expired or was rejected (Owner only).', 'x-circle', 'gold') }}
-      {% endif %}
-      {{ prefrow('midnight_report', 'Midnight Daily Report', 'Summary for both accounts at 12:00 AM PKT.', 'moon-star', '') }}
-      {{ prefrow('daily_limit', 'Daily Loss Limit / Cooldown', 'Risk limit hit or cooldown started.', 'shield-alert', 'gold') }}
     </div>
   </section>
 
-  <div x-show="loaded && items.length === 0" x-cloak class="card p-12 text-center">
-    <div class="mx-auto mb-4 w-14 h-14 rounded-2xl grid place-items-center float" style="background:rgb(var(--c-ice)/.12);border:1px solid rgb(var(--c-ice)/.3)"><i data-lucide="bell" class="w-6 h-6 ice"></i></div>
-    <div class="text-[13px] t-muted">No notifications yet. Trade opens, profit locks, and closes will show up here.</div>
+  <!-- ===== Today's Alerts (PKT) ===== -->
+  <div class="flex flex-wrap items-center justify-between gap-3 px-1 pt-1">
+    <div class="flex items-center gap-2">
+      <h2 class="h-title text-[17px] font-semibold">Today's alerts</h2>
+      <span class="chip num" x-text="todayItems.length"></span>
+    </div>
+    <div x-data="{ open: false, labels: {'': 'All alerts', 'signal_created': 'Signal Created', 'signal_dismissed': 'Signal Dismissed', 'trade_opened': 'Trade Open', 'trade_closed': 'Trade Closed'} }" @click.outside="open = false" class="relative w-44" :style="open ? 'z-index:80' : 'z-index:10'">
+      <button type="button" @click="open = !open"
+              class="w-full flex items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-[12.5px] font-semibold cursor-pointer transition"
+              style="background:var(--surface-2, rgba(255,255,255,0.04));border:1px solid rgb(var(--c-gold)/.32);color:inherit">
+        <span class="truncate" x-text="labels[notifFilter] || 'All alerts'"></span>
+        <svg class="w-3.5 h-3.5 t-muted shrink-0 transition-transform duration-150" :style="open ? 'transform:rotate(180deg)' : ''" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div x-show="open" x-transition.opacity.duration.120ms x-cloak
+           class="absolute right-0 mt-1.5 w-full min-w-[180px] rounded-2xl p-1.5 space-y-0.5"
+           style="background:var(--surface-solid, #0b1117);border:1px solid rgba(255,255,255,0.12);box-shadow:0 18px 42px rgba(0,0,0,0.58);backdrop-filter:blur(16px);z-index:60">
+        <button type="button" @click="notifFilter = ''; open = false; saveFilter()"
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] text-left transition cursor-pointer"
+                :style="notifFilter === '' ? 'background:rgb(var(--c-gold)/.16);color:rgb(var(--c-gold));font-weight:600' : 'color:inherit'"
+                onmouseover="if(!this.style.background.includes('.16'))this.style.background='rgba(255,255,255,0.06)'"
+                onmouseout="if(!this.style.background.includes('.16'))this.style.background='transparent'">
+          <span>All alerts</span>
+          <span x-show="notifFilter === ''" class="text-[11px]">✓</span>
+        </button>
+        <button type="button" @click="notifFilter = 'signal_created'; open = false; saveFilter()"
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] text-left transition cursor-pointer"
+                :style="notifFilter === 'signal_created' ? 'background:rgb(var(--c-gold)/.16);color:rgb(var(--c-gold));font-weight:600' : 'color:inherit'"
+                onmouseover="if(!this.style.background.includes('.16'))this.style.background='rgba(255,255,255,0.06)'"
+                onmouseout="if(!this.style.background.includes('.16'))this.style.background='transparent'">
+          <span>Signal Created</span>
+          <span x-show="notifFilter === 'signal_created'" class="text-[11px]">✓</span>
+        </button>
+        <button type="button" @click="notifFilter = 'signal_dismissed'; open = false; saveFilter()"
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] text-left transition cursor-pointer"
+                :style="notifFilter === 'signal_dismissed' ? 'background:rgb(var(--c-gold)/.16);color:rgb(var(--c-gold));font-weight:600' : 'color:inherit'"
+                onmouseover="if(!this.style.background.includes('.16'))this.style.background='rgba(255,255,255,0.06)'"
+                onmouseout="if(!this.style.background.includes('.16'))this.style.background='transparent'">
+          <span>Signal Dismissed</span>
+          <span x-show="notifFilter === 'signal_dismissed'" class="text-[11px]">✓</span>
+        </button>
+        <button type="button" @click="notifFilter = 'trade_opened'; open = false; saveFilter()"
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] text-left transition cursor-pointer"
+                :style="notifFilter === 'trade_opened' ? 'background:rgb(var(--c-gold)/.16);color:rgb(var(--c-gold));font-weight:600' : 'color:inherit'"
+                onmouseover="if(!this.style.background.includes('.16'))this.style.background='rgba(255,255,255,0.06)'"
+                onmouseout="if(!this.style.background.includes('.16'))this.style.background='transparent'">
+          <span>Trade Open</span>
+          <span x-show="notifFilter === 'trade_opened'" class="text-[11px]">✓</span>
+        </button>
+        <button type="button" @click="notifFilter = 'trade_closed'; open = false; saveFilter()"
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] text-left transition cursor-pointer"
+                :style="notifFilter === 'trade_closed' ? 'background:rgb(var(--c-gold)/.16);color:rgb(var(--c-gold));font-weight:600' : 'color:inherit'"
+                onmouseover="if(!this.style.background.includes('.16'))this.style.background='rgba(255,255,255,0.06)'"
+                onmouseout="if(!this.style.background.includes('.16'))this.style.background='transparent'">
+          <span>Trade Closed</span>
+          <span x-show="notifFilter === 'trade_closed'" class="text-[11px]">✓</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div x-show="loaded && todayItems.length === 0" x-cloak class="card p-8 text-center">
+    <div class="text-[13px] t-muted">No alerts today for this filter yet.</div>
   </div>
 
   <section class="space-y-2.5">
-    <template x-for="n in items" :key="n.id">
-      <article class="card spot p-4 md:p-5 flex gap-4 rise" :style="'border-left:3px solid ' + (n.sentiment === 'PROFIT' ? 'rgb(var(--c-profit))' : (n.sentiment === 'LOSS' ? 'rgb(var(--c-loss))' : 'rgb(var(--c-ice))'))">
+    <template x-for="n in todayItems" :key="n.id">
+      <article @click="openNotif(n)" class="card spot lift cursor-pointer p-4 md:p-5 flex gap-4 rise" :style="'border-left:3px solid ' + (n.sentiment === 'PROFIT' ? 'rgb(var(--c-profit))' : (n.sentiment === 'LOSS' ? 'rgb(var(--c-loss))' : 'rgb(var(--c-ice))'))">
         <div class="shrink-0 w-10 h-10 rounded-2xl grid place-items-center text-[16px] relative" style="z-index:1" :style="'background:' + (n.sentiment === 'PROFIT' ? 'rgb(var(--c-profit)/.14)' : (n.sentiment === 'LOSS' ? 'rgb(var(--c-loss)/.14)' : 'rgb(var(--c-ice)/.14)'))" x-text="n.sentiment === 'PROFIT' ? '▲' : (n.sentiment === 'LOSS' ? '▼' : '●')" :class="n.sentiment === 'PROFIT' ? 'up' : (n.sentiment === 'LOSS' ? 'down' : 'ice')"></div>
         <div class="min-w-0 flex-1 relative" style="z-index:1">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0">
               <span x-show="n.account_id" class="badge-acc" :class="n.account_id" x-text="n.account_id"></span>
               <span class="font-semibold text-[14px] t-head" x-text="n.title"></span>
-              <span x-show="!n.is_read" class="pulse warn" title="Unread"></span>
+            </div>
+            <span class="num text-[10.5px] t-muted whitespace-nowrap" x-text="ZM.fmtTime(n.created_at)"></span>
+          </div>
+          <p class="text-[12.5px] mt-1 t-muted leading-relaxed" x-text="n.body"></p>
+        </div>
+      </article>
+    </template>
+  </section>
+
+  <!-- ===== Earlier Alerts (Kal / Parso / Tarso) ===== -->
+  <div class="flex flex-wrap items-center justify-between gap-3 px-1 pt-4 border-t hair">
+    <div class="flex items-center gap-2">
+      <h2 class="h-title text-[17px] font-semibold">Earlier alerts</h2>
+      <span class="chip num" x-text="earlierItems.length"></span>
+    </div>
+    <div x-data="{ open: false, labels: {'': 'All earlier', 'signal_created': 'Signal Created', 'signal_dismissed': 'Signal Dismissed', 'trade_opened': 'Trade Open', 'trade_closed': 'Trade Closed'} }" @click.outside="open = false" class="relative w-44" :style="open ? 'z-index:80' : 'z-index:10'">
+      <button type="button" @click="open = !open"
+              class="w-full flex items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-[12.5px] font-semibold cursor-pointer transition"
+              style="background:var(--surface-2, rgba(255,255,255,0.04));border:1px solid rgb(var(--c-gold)/.32);color:inherit">
+        <span class="truncate" x-text="labels[earlierFilter] || 'All earlier'"></span>
+        <svg class="w-3.5 h-3.5 t-muted shrink-0 transition-transform duration-150" :style="open ? 'transform:rotate(180deg)' : ''" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div x-show="open" x-transition.opacity.duration.120ms x-cloak
+           class="absolute right-0 mt-1.5 w-full min-w-[180px] rounded-2xl p-1.5 space-y-0.5"
+           style="background:var(--surface-solid, #0b1117);border:1px solid rgba(255,255,255,0.12);box-shadow:0 18px 42px rgba(0,0,0,0.58);backdrop-filter:blur(16px);z-index:60">
+        <button type="button" @click="earlierFilter = ''; open = false; saveFilter()"
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] text-left transition cursor-pointer"
+                :style="earlierFilter === '' ? 'background:rgb(var(--c-gold)/.16);color:rgb(var(--c-gold));font-weight:600' : 'color:inherit'"
+                onmouseover="if(!this.style.background.includes('.16'))this.style.background='rgba(255,255,255,0.06)'"
+                onmouseout="if(!this.style.background.includes('.16'))this.style.background='transparent'">
+          <span>All earlier</span>
+          <span x-show="earlierFilter === ''" class="text-[11px]">✓</span>
+        </button>
+        <button type="button" @click="earlierFilter = 'signal_created'; open = false; saveFilter()"
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] text-left transition cursor-pointer"
+                :style="earlierFilter === 'signal_created' ? 'background:rgb(var(--c-gold)/.16);color:rgb(var(--c-gold));font-weight:600' : 'color:inherit'"
+                onmouseover="if(!this.style.background.includes('.16'))this.style.background='rgba(255,255,255,0.06)'"
+                onmouseout="if(!this.style.background.includes('.16'))this.style.background='transparent'">
+          <span>Signal Created</span>
+          <span x-show="earlierFilter === 'signal_created'" class="text-[11px]">✓</span>
+        </button>
+        <button type="button" @click="earlierFilter = 'signal_dismissed'; open = false; saveFilter()"
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] text-left transition cursor-pointer"
+                :style="earlierFilter === 'signal_dismissed' ? 'background:rgb(var(--c-gold)/.16);color:rgb(var(--c-gold));font-weight:600' : 'color:inherit'"
+                onmouseover="if(!this.style.background.includes('.16'))this.style.background='rgba(255,255,255,0.06)'"
+                onmouseout="if(!this.style.background.includes('.16'))this.style.background='transparent'">
+          <span>Signal Dismissed</span>
+          <span x-show="earlierFilter === 'signal_dismissed'" class="text-[11px]">✓</span>
+        </button>
+        <button type="button" @click="earlierFilter = 'trade_opened'; open = false; saveFilter()"
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] text-left transition cursor-pointer"
+                :style="earlierFilter === 'trade_opened' ? 'background:rgb(var(--c-gold)/.16);color:rgb(var(--c-gold));font-weight:600' : 'color:inherit'"
+                onmouseover="if(!this.style.background.includes('.16'))this.style.background='rgba(255,255,255,0.06)'"
+                onmouseout="if(!this.style.background.includes('.16'))this.style.background='transparent'">
+          <span>Trade Open</span>
+          <span x-show="earlierFilter === 'trade_opened'" class="text-[11px]">✓</span>
+        </button>
+        <button type="button" @click="earlierFilter = 'trade_closed'; open = false; saveFilter()"
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] text-left transition cursor-pointer"
+                :style="earlierFilter === 'trade_closed' ? 'background:rgb(var(--c-gold)/.16);color:rgb(var(--c-gold));font-weight:600' : 'color:inherit'"
+                onmouseover="if(!this.style.background.includes('.16'))this.style.background='rgba(255,255,255,0.06)'"
+                onmouseout="if(!this.style.background.includes('.16'))this.style.background='transparent'">
+          <span>Trade Closed</span>
+          <span x-show="earlierFilter === 'trade_closed'" class="text-[11px]">✓</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div x-show="loaded && earlierItems.length === 0" x-cloak class="card p-8 text-center">
+    <div class="text-[13px] t-muted">No earlier alerts match this filter.</div>
+  </div>
+
+  <section class="space-y-2.5 opacity-90">
+    <template x-for="n in earlierItems" :key="'e-' + n.id">
+      <article @click="openNotif(n)" class="card spot lift cursor-pointer p-4 md:p-5 flex gap-4 rise" :style="'border-left:3px solid ' + (n.sentiment === 'PROFIT' ? 'rgb(var(--c-profit))' : (n.sentiment === 'LOSS' ? 'rgb(var(--c-loss))' : 'rgb(var(--c-ice))'))">
+        <div class="shrink-0 w-10 h-10 rounded-2xl grid place-items-center text-[16px] relative" style="z-index:1" :style="'background:' + (n.sentiment === 'PROFIT' ? 'rgb(var(--c-profit)/.14)' : (n.sentiment === 'LOSS' ? 'rgb(var(--c-loss)/.14)' : 'rgb(var(--c-ice)/.14)'))" x-text="n.sentiment === 'PROFIT' ? '▲' : (n.sentiment === 'LOSS' ? '▼' : '●')" :class="n.sentiment === 'PROFIT' ? 'up' : (n.sentiment === 'LOSS' ? 'down' : 'ice')"></div>
+        <div class="min-w-0 flex-1 relative" style="z-index:1">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span x-show="n.account_id" class="badge-acc" :class="n.account_id" x-text="n.account_id"></span>
+              <span class="font-semibold text-[14px] t-head" x-text="n.title"></span>
             </div>
             <span class="num text-[10.5px] t-muted whitespace-nowrap" x-text="ZM.fmtTime(n.created_at)"></span>
           </div>
@@ -94,7 +238,7 @@
 <script>
   function notifPage() {
     return {
-      acc: "", items: [], msg: "", loaded: false,
+      acc: "", items: [], msg: "", loaded: false, prefsOpen: false, notifFilter: (localStorage.getItem("zm_notif_filter") || ""), earlierFilter: (localStorage.getItem("zm_notif_earlier_filter") || ""), _autoReadDone: false,
       prefs: { enabled: true, trade_opened: true, trade_closed: true, profit_locked: true, signal_created: true, midnight_report: true, daily_limit: true },
       prefsLoaded: false, busy: {}, masterSaving: false, saveState: "",
       async loadPrefs() {
@@ -122,7 +266,7 @@
         const body = {};
         body[key] = next;
         if (key === "enabled") {
-          const allKeys = ["trade_opened", "trade_closed", "profit_locked", "signal_created", "midnight_report", "daily_limit"{% if user and user.role == 'OWNER' %}, "signal_dismissed"{% endif %}];
+          const allKeys = ["signal_created", "signal_dismissed", "trade_opened", "trade_closed"];
           for (const k of allKeys) {
             this.prefs[k] = next;
             body[k] = next;
@@ -154,11 +298,54 @@
           if (key === "enabled") this.masterSaving = false;
         }
       },
+      saveFilter() {
+        try {
+          localStorage.setItem("zm_notif_filter", this.notifFilter || "");
+          localStorage.setItem("zm_notif_earlier_filter", this.earlierFilter || "");
+        } catch (_) {}
+      },
+      pktDay(iso) {
+        const ms = Date.parse(iso || "");
+        if (!Number.isFinite(ms)) return "";
+        return new Date(ms + 5 * 3600 * 1000).toISOString().slice(0, 10);
+      },
+      todayPkt() {
+        return new Date(Date.now() + 5 * 3600 * 1000).toISOString().slice(0, 10);
+      },
+      get activeFourCount() {
+        return ["signal_created", "signal_dismissed", "trade_opened", "trade_closed"].filter((k) => !!this.prefs[k]).length;
+      },
+      get todayItems() {
+        const allow = ["signal_created", "signal_dismissed", "trade_opened", "trade_closed"];
+        const td = this.todayPkt();
+        const base = this.items.filter((n) => allow.includes(n.ntype) && this.pktDay(n.created_at) === td);
+        return (this.notifFilter && allow.includes(this.notifFilter)) ? base.filter((n) => n.ntype === this.notifFilter) : base;
+      },
+      get earlierItems() {
+        const allow = ["signal_created", "signal_dismissed", "trade_opened", "trade_closed"];
+        const td = this.todayPkt();
+        const base = this.items.filter((n) => allow.includes(n.ntype) && this.pktDay(n.created_at) !== td);
+        return (this.earlierFilter && allow.includes(this.earlierFilter)) ? base.filter((n) => n.ntype === this.earlierFilter) : base;
+      },
+      openNotif(n) {
+        const m = String((n.title || "") + " " + (n.body || "")).match(/\b([A-Z0-9]{2,15}USDT)\b/);
+        const sym = m ? m[1] : "";
+        if (n.ntype === "signal_created" || n.ntype === "signal_dismissed") {
+          window.location.href = sym ? ("/signals?search=" + encodeURIComponent(sym)) : "/signals";
+        } else if (n.ntype === "trade_opened" || n.ntype === "trade_closed" || n.ntype === "profit_locked") {
+          window.location.href = sym ? ("/coin/" + encodeURIComponent(sym)) : "/trades";
+        } else if (n.ntype === "midnight_report") {
+          window.location.href = "/reports";
+        } else {
+          window.location.href = "/";
+        }
+      },
       async load() {
-        const q = this.acc ? ("?account_id=" + this.acc) : "";
+        const q = "?limit=300&ntypes=signal_created,signal_dismissed,trade_opened,trade_closed" + (this.acc ? ("&account_id=" + this.acc) : "");
         const d = await ZM.get("/api/notifications" + q);
         if (d) this.items = d.notifications || [];
         this.loaded = true;
+        if (!this._autoReadDone) { this._autoReadDone = true; ZM.send("/api/notifications/read-all", "POST").catch(() => {}); }
       },
       async readAll() {
         const q = this.acc ? ("?account_id=" + this.acc) : "";

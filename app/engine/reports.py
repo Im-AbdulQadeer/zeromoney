@@ -340,8 +340,8 @@ def build_live_day_snapshot(
         tot_fees = round(sum(t["fees_paid"] for t in closed_trades + open_trades), 4)
         tot_fund = round(sum(t["funding_paid"] for t in closed_trades + open_trades), 4)
 
-        best = max(closed_trades, key=lambda t: t["realized_pnl"]) if closed_trades else None
-        worst = min(closed_trades, key=lambda t: t["realized_pnl"]) if closed_trades else None
+        best = max((t for t in closed_trades if t["realized_pnl"] > 0.0), key=lambda t: t["realized_pnl"], default=None)
+        worst = min((t for t in closed_trades if t["realized_pnl"] < 0.0), key=lambda t: t["realized_pnl"], default=None)
 
         accounts_out[acct] = {
             "account_id": acct,

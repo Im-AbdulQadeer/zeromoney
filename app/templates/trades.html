@@ -109,7 +109,7 @@
             <div class="num font-bold text-[14px] t-head" x-text="ownerDetail.trade.symbol + ' · ' + ownerDetail.trade.side + ' (Acc ' + ownerDetail.trade.account_id + ')'"></div>
             <div>Strategy: <strong class="gold" x-text="ownerDetail.trade.strategy_name || '-'"></strong></div>
             <div>Technique: <strong class="t-head" x-text="ownerDetail.trade.technique_name || '-'"></strong></div>
-            <div>Execution: <strong class="gold" x-text="(ownerDetail.signal && ownerDetail.signal.exec_mode) || ((ownerDetail.trade.strategy_name || '').includes('_maker') ? 'MAKER' : 'TAKER')"></strong></div>
+            <div>Execution: <strong class="gold" x-text="(ownerDetail.signal && ownerDetail.signal.exec_mode) || ((ownerDetail.trade.strategy_name || '').includes('maker') ? 'MAKER' : 'TAKER')"></strong></div>
             <div>Regime: <strong class="t-head" x-text="ownerDetail.trade.regime || '-'"></strong></div>
             <div>Auditor grade: <strong class="up" x-text="ownerDetail.trade.auditor_grade || 'PENDING'"></strong></div>
           </div>
@@ -145,7 +145,7 @@
       get netClosed() { return this.closedTrades.reduce((s, t) => s + (Number(t.total_pnl) || 0), 0); },
       get winRate() { const n = this.closedTrades.length; return n ? Math.round((this.closedTrades.filter((t) => t.total_pnl > 0).length / n) * 100) : 0; },
       async load() {
-        if (!this._poll) this._poll = ZM.poll(() => this.load(), 6000);
+        if (!this._poll) this._poll = ZM.poll(() => this.load(), 2000);
         const p1 = new URLSearchParams({ status: "ACTIVE", limit: "100" });
         const p2 = new URLSearchParams({ status: "CLOSED", limit: "150" });
         const p3 = new URLSearchParams({ limit: "30" });
@@ -160,12 +160,8 @@
         if (b) this.closedTrades = b.trades || [];
         if (c) this.signals = c.signals || [];
       },
-      async openRow(t) {
-        {% if user and user.role == 'OWNER' %}
-        const d = await ZM.get("/api/owner/trade/" + t.id);
-        if (d) { this.ownerDetail = d; this.drawerOpen = true; return; }
-        {% endif %}
-        window.location.href = "/coin/" + t.symbol;
+      openRow(t) {
+        window.location.href = "/coin/" + encodeURIComponent(t.symbol);
       },
     };
   }

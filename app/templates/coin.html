@@ -52,16 +52,24 @@
           <button type="button" class="seg-b num" :class="interval === '4h' ? 'on on-gold' : ''" @click="setTf('4h')">4h</button>
           <button type="button" class="seg-b num" :class="interval === '1d' ? 'on on-gold' : ''" @click="setTf('1d')">1d</button>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <button type="button" @click="toggleIndicators()" class="btn btn-sm" :class="indicatorsOn ? 'btn-on' : ''"><i data-lucide="activity" class="w-3.5 h-3.5"></i><span x-text="indicatorsOn ? 'Indicators: ON (EMA·RSI·MACD)' : 'Clean View'"></span></button>
-          <button type="button" @click="toggleFullscreen()" class="btn btn-sm"><i data-lucide="maximize-2" class="w-3.5 h-3.5"></i><span x-text="fullscreen ? 'Exit Fullscreen' : 'Fullscreen'"></span></button>
-        </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="tv-price-cd" x-show="coin && coin.last_price > 0" x-cloak
+                  class="inline-flex items-center w-auto px-2.5 py-1 rounded-full num text-[11.5px] font-bold bg-transparent whitespace-nowrap order-3 md:order-1 transition-colors"
+                  :style="cdUp ? 'border:1px solid rgb(var(--c-profit));color:rgb(var(--c-profit))' : 'border:1px solid rgb(var(--c-loss));color:rgb(var(--c-loss))'"
+                  x-text="ZM.candleCountdown(interval, $store.now.t)"></span>
+            <button type="button" @click="toggleIndicators()" class="btn btn-sm order-1 md:order-2" :class="indicatorsOn ? 'btn-on' : ''"><i data-lucide="activity" class="w-3.5 h-3.5"></i><span x-text="indicatorsOn ? 'Indicators: ON' : 'Clean View'"></span></button>
+            <button type="button" @click="toggleFullscreen()" class="btn btn-sm order-2 md:order-3"><i data-lucide="maximize-2" class="w-3.5 h-3.5"></i><span x-text="fullscreen ? 'Exit Fullscreen' : 'Fullscreen'"></span></button>
+          </div>
       </div>
 
       <div x-show="indicatorsOn" x-cloak class="flex flex-wrap items-center gap-2 mb-3">
         <button type="button" class="chip chip-lg cursor-pointer" :class="ind.ema ? 'chip-ice' : ''" @click="toggleInd('ema')">EMA 20 / 50</button>
         <button type="button" class="chip chip-lg cursor-pointer" :class="ind.rsi ? 'chip-gold' : ''" @click="toggleInd('rsi')">RSI 14</button>
         <button type="button" class="chip chip-lg cursor-pointer" :class="ind.macd ? 'chip-up' : ''" @click="toggleInd('macd')">MACD 12·26·9</button>
+        <button type="button" class="chip chip-lg cursor-pointer" :class="ind.ut ? 'chip-up' : ''" @click="toggleInd('ut')">UT Bot (1h)</button>
+        <button type="button" class="chip chip-lg cursor-pointer" :class="ind.st ? 'chip-down' : ''" @click="toggleInd('st')">Supertrend (1d)</button>
+        <button type="button" class="chip chip-lg cursor-pointer" :class="ind.bos ? 'chip-ice' : ''" @click="toggleInd('bos')">MTF BOS (4h)</button>
+        <button type="button" x-show="openTrades.length > 0" x-cloak class="chip chip-lg cursor-pointer" :class="showTradeLines ? 'chip-gold' : ''" @click="showTradeLines = !showTradeLines; drawTradeLines()">Trade Lines</button>
       </div>
 
       <div class="chart-box" style="background:var(--surface-2);border:1px solid var(--border)" :class="fullscreen ? 'flex-1 flex flex-col min-h-0' : ''">
@@ -204,6 +212,34 @@
           </div>
         </div>
       </template>
+      <template x-if="ownerTrade && ownerTrade.trade">
+        <div class="pt-5 border-t hair space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[13px] font-bold gold">Owner Trade Inspector</span>
+            <div class="flex items-center gap-2">
+              <span class="chip chip-gold" x-text="(ownerTrade.signal && ownerTrade.signal.exec_mode) || ((ownerTrade.trade.strategy_name || '').toLowerCase().includes('maker') ? 'MAKER' : 'TAKER')"></span>
+              <span class="chip chip-ice" x-text="ownerTrade.trade.regime || '-'"></span>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 text-[12.5px]">
+            <div class="tile tile-roomy space-y-1.5">
+              <div>Strategy: <strong class="gold" x-text="ownerTrade.trade.strategy_name || '-'"></strong></div>
+              <div>Technique: <strong class="t-head" x-text="ownerTrade.trade.technique_name || '-'"></strong></div>
+              <div>Auditor grade: <strong class="up" x-text="ownerTrade.trade.auditor_grade || 'PENDING'"></strong></div>
+              <div>Status / Exit: <strong class="t-head" x-text="ownerTrade.trade.exit_reason || ownerTrade.trade.status"></strong></div>
+            </div>
+            <div class="tile tile-roomy space-y-1.5 num">
+              <div class="flex justify-between"><span class="t-muted">Initial SL</span><span x-text="ZM.fmtPrice(ownerTrade.overlay.initial_sl)"></span></div>
+              <div class="flex justify-between"><span class="t-muted">Current SL</span><span x-text="ZM.fmtPrice(ownerTrade.overlay.current_sl)"></span></div>
+              <div class="flex justify-between"><span class="t-muted">Trailing stop</span><span x-text="ownerTrade.overlay.trailing_stop ? ZM.fmtPrice(ownerTrade.overlay.trailing_stop) : '-'"></span></div>
+              <div class="flex justify-between"><span class="t-muted">Profit locked</span><span x-text="ownerTrade.overlay.profit_locked ? 'YES' : 'NO'"></span></div>
+            </div>
+          </div>
+          <template x-if="ownerTrade.signal && ownerTrade.signal.time_machine">
+            <div><div class="lbl mb-1">Time Machine Pre-Check</div><pre class="code" x-text="JSON.stringify(ownerTrade.signal.time_machine, null, 2)"></pre></div>
+          </template>
+        </div>
+      </template>
       {% endif %}
     </section>
 
@@ -241,13 +277,13 @@
 {% block scripts %}
 <script>
   /* Chart handles live outside Alpine so they never become reactive proxies. */
-  const CH = { main: null, candle: null, vol: null, e20: null, e50: null, rsi: null, rsiS: null, macd: null, hist: null, macdL: null, macdS: null, data: [], lock: false, ro: null, rolled: 0 };
+  const CH = { main: null, candle: null, vol: null, e20: null, e50: null, ut: null, st: null, rsi: null, rsiS: null, macd: null, hist: null, macdL: null, macdS: null, data: [], mtf: {}, mtfTs: {}, tradeLines: [], bosLines: [], lock: false, ro: null, rolled: 0 };
 
   function coinPage(symbol) {
     return {
       symbol, interval: "1h", coin: {}, score: null, signal: null, verdict: "HOLD",
-      openTrades: [], closedTrades: [], pinned: false, ownerSignal: null, ownerSignalId: null,
-      indicatorsOn: false, ind: { ema: true, rsi: true, macd: true }, fullscreen: false, legend: null, loading: true,
+      openTrades: [], closedTrades: [], pinned: false, ownerSignal: null, ownerSignalId: null, ownerTrade: null, ownerTradeId: null, cdTop: null, cdUp: true,
+      indicatorsOn: false, showTradeLines: true, ind: { ema: true, rsi: true, macd: true, ut: true, st: true, bos: true }, fullscreen: false, legend: null, loading: true,
       get sigTimer() { return ZM.signalTimerLabel(this.signal, Alpine.store("now").t); },
 
       async load() {
@@ -263,7 +299,7 @@
       async pollQuote() {
         const q = await ZM.get("/api/coin/" + encodeURIComponent(this.symbol) + "/quote", { noRedirect: true });
         if (!q) return;
-        if (q.last_price) { this.coin.last_price = q.last_price; this.liveCandle(Number(q.last_price)); }
+        if (q.last_price) { this.coin.last_price = q.last_price; this.liveCandle(Number(q.last_price)); if (CH.data.length) this.cdUp = Number(q.last_price) >= Number(CH.data[CH.data.length - 1].open); if (this.showTradeLines && this.openTrades.length) this.drawTradeLines(); }
         if (q.change_24h_pct != null) this.coin.change_24h_pct = q.change_24h_pct;
       },
 
@@ -281,13 +317,14 @@
         }
         last.high = Math.max(last.high, p); last.low = Math.min(last.low, p); last.close = p;
         CH.candle.update({ time: Math.floor(last.open_time / 1000), open: last.open, high: last.high, low: last.low, close: p });
+          try { const y = CH.candle.priceToCoordinate(p); this.cdTop = (y !== null && y > 8 && y < 520) ? Math.round(y + 11) : null; this.cdUp = p >= last.open; } catch (_) {}
       },
 
       async setTf(tf) { if (this.interval === tf) return; this.interval = tf; this.loading = true; await this.loadChart(true); },
 
       async loadChart(fit) {
         const want = this.interval;
-        const d = await ZM.get(`/api/coin/${encodeURIComponent(this.symbol)}?interval=${want}&limit=160`);
+        const d = await ZM.get(`/api/coin/${encodeURIComponent(this.symbol)}?interval=${want}&limit=600`);
         if (!d || want !== this.interval) { this.loading = false; return; }
         this.coin = Object.assign({}, this.coin, d.coin || {});
         this.score = d.latest_score;
@@ -305,7 +342,174 @@
           const os = await ZM.get("/api/owner/signal/" + this.signal.id);
           if (os) this.ownerSignal = os;
         } else if (!this.signal) { this.ownerSignal = null; this.ownerSignalId = null; }
+      const _lt = (this.openTrades && this.openTrades[0]) || (this.closedTrades && this.closedTrades[0]) || null;
+      if (_lt && _lt.id && this.ownerTradeId !== _lt.id) {
+        this.ownerTradeId = _lt.id;
+        const ot = await ZM.get("/api/owner/trade/" + _lt.id);
+        if (ot) this.ownerTrade = ot;
+      } else if (!_lt) { this.ownerTrade = null; this.ownerTradeId = null; }
         {% endif %}
+      },
+
+      /* ---------- QuantNomad UT Bot (1h), KivancOzbilgic Supertrend (1d), Almazov MTF BOS (4h), Live Trade Lines ---------- */
+      _wilderATR(rows, period) {
+        const n = rows.length, tr = new Array(n).fill(0), out = new Array(n).fill(null);
+        for (let i = 0; i < n; i++) {
+          const h = +rows[i].high, l = +rows[i].low;
+          tr[i] = i === 0 ? (h - l) : Math.max(h - l, Math.abs(h - +rows[i - 1].close), Math.abs(l - +rows[i - 1].close));
+        }
+        if (n < period) return out;
+        let s = 0; for (let i = 0; i < period; i++) s += tr[i];
+        out[period - 1] = s / period;
+        for (let i = period; i < n; i++) out[i] = (out[i - 1] * (period - 1) + tr[i]) / period;
+        return out;
+      },
+      _calcUTBot(rows, keyVal = 1, atrLen = 10) {
+        const a = this._wilderATR(rows, atrLen), stop = new Array(rows.length).fill(null);
+        const line = [], marks = [];
+        for (let i = 0; i < rows.length; i++) {
+          if (a[i] == null) continue;
+          const src = +rows[i].close, nLoss = keyVal * a[i];
+          const pStop = (i > 0 && stop[i - 1] != null) ? stop[i - 1] : 0;
+          const pSrc = i > 0 ? +rows[i - 1].close : src;
+          let st = (src > pStop && pSrc > pStop) ? Math.max(pStop, src - nLoss)
+                 : (src < pStop && pSrc < pStop) ? Math.min(pStop, src + nLoss)
+                 : (src > pStop ? src - nLoss : src + nLoss);
+          stop[i] = st;
+          const t = Math.floor(rows[i].open_time / 1000);
+          line.push({ time: t, value: st, color: src > st ? "rgba(34,197,94,0.85)" : "rgba(244,63,94,0.85)" });
+          if (i > 0 && stop[i - 1] != null) {
+            if (pSrc <= pStop && src > st) marks.push({ time: t, position: "belowBar", color: "#22c55e", shape: "arrowUp", text: "UT Buy" });
+            else if (pSrc >= pStop && src < st) marks.push({ time: t, position: "aboveBar", color: "#f43f5e", shape: "arrowDown", text: "UT Sell" });
+          }
+        }
+        return { line, marks };
+      },
+      _calcSupertrend(rows, period = 10, mult = 3.0) {
+        const a = this._wilderATR(rows, period);
+        let trend = 1, tUp = null, tDn = null;
+        const out = [];
+        for (let i = 0; i < rows.length; i++) {
+          if (a[i] == null) continue;
+          const hl2 = (+rows[i].high + +rows[i].low) * 0.5;
+          const c = +rows[i].close, pc = i > 0 ? +rows[i - 1].close : c;
+          const up = hl2 - mult * a[i], dn = hl2 + mult * a[i];
+          const pUp = tUp == null ? up : tUp, pDn = tDn == null ? dn : tDn;
+          tUp = pc > pUp ? Math.max(up, pUp) : up;
+          tDn = pc < pDn ? Math.min(dn, pDn) : dn;
+          if (c > pDn) trend = 1; else if (c < pUp) trend = -1;
+          out.push({ time: Math.floor(rows[i].open_time / 1000), value: trend === 1 ? tUp : tDn, color: trend === 1 ? "#10b981" : "#f43f5e" });
+        }
+        return out;
+      },
+      _calcMTFBOS(rows, pivLen = 3) {
+        let lastSH = null, lastSL = null, trend = 0, shB = false, slB = false;
+        const marks = [];
+        for (let i = pivLen; i < rows.length; i++) {
+          const p = i - pivLen;
+          if (p >= pivLen) {
+            let isH = true, isL = true;
+            for (let k = p - pivLen; k <= p + pivLen; k++) {
+              if (k === p) continue;
+              if (+rows[k].high >= +rows[p].high) isH = false;
+              if (+rows[k].low <= +rows[p].low) isL = false;
+            }
+            if (isH) { lastSH = +rows[p].high; shB = false; }
+            if (isL) { lastSL = +rows[p].low; slB = false; }
+          }
+          const c = +rows[i].close, t = Math.floor(rows[i].open_time / 1000);
+          if (lastSH != null && !shB && c > lastSH) {
+            marks.push({ time: t, position: "belowBar", color: "#38bdf8", shape: "circle", text: trend === -1 ? "CHoCH↑" : "BOS↑" });
+            trend = 1; shB = true;
+          } else if (lastSL != null && !slB && c < lastSL) {
+            marks.push({ time: t, position: "aboveBar", color: "#f59e0b", shape: "circle", text: trend === 1 ? "CHoCH↓" : "BOS↓" });
+            trend = -1; slB = true;
+          }
+        }
+        return { lastSH, lastSL, marks };
+      },
+      _mapMtfToChart(pts) {
+        if (!pts.length || !CH.data.length) return [];
+        const out = []; let j = 0;
+        for (let i = 0; i < CH.data.length; i++) {
+          const ct = Math.floor(CH.data[i].open_time / 1000);
+          while (j + 1 < pts.length && pts[j + 1].time <= ct) j++;
+          if (pts[j].time <= ct) out.push({ time: ct, value: pts[j].value, color: pts[j].color });
+        }
+        return out;
+      },
+      _snapMarksToChart(marks) {
+        if (!marks.length || !CH.data.length) return [];
+        const times = CH.data.map((c) => Math.floor(c.open_time / 1000));
+        const minT = times[0], maxT = times[times.length - 1];
+        const out = [];
+        for (const m of marks) {
+          if (m.time < minT || m.time > maxT) continue;
+          let idx = 0;
+          for (let i = 0; i < times.length; i++) { if (times[i] <= m.time) idx = i; else break; }
+          out.push({ ...m, time: times[idx] });
+        }
+        out.sort((a, b) => a.time - b.time);
+        return out.slice(-24);
+      },
+      async _getMtfCandles(tf) {
+        if (this.interval === tf && CH.data.length) return CH.data;
+        const now = Date.now();
+        if (CH.mtf[tf] && (now - (CH.mtfTs[tf] || 0)) < 60000) return CH.mtf[tf];
+        const d = await ZM.get(`/api/coin/${encodeURIComponent(this.symbol)}?interval=${tf}&limit=300`, { noRedirect: true });
+        if (d && d.candles && d.candles.length) { CH.mtf[tf] = d.candles; CH.mtfTs[tf] = now; return d.candles; }
+        return [];
+      },
+      drawTradeLines() {
+        if (!CH.candle) return;
+        for (const ln of CH.tradeLines) { try { CH.candle.removePriceLine(ln); } catch (_) {} }
+        CH.tradeLines = [];
+        if (!this.showTradeLines || !this.openTrades || !this.openTrades.length) return;
+        const th = this.themeOpts();
+        const curP = Number(this.coin.last_price || 0);
+        for (const t of this.openTrades) {
+          const ep = Number(t.entry_price || 0), sl = Number(t.stop_loss || 0);
+          const qty = Number(t.remaining_qty || t.qty || 0);
+          const upnl = (Number(t.realized_pnl) || 0) + (curP > 0 && qty > 0 ? (t.side === "LONG" ? (curP - ep) : (ep - curP)) * qty : 0);
+          const pTxt = (upnl >= 0 ? "+$" : "-$") + Math.abs(upnl).toFixed(2);
+          if (ep > 0) CH.tradeLines.push(CH.candle.createPriceLine({ price: ep, color: th.ice, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: `${t.account_id} ${t.side} ${pTxt}` }));
+          if (sl > 0) CH.tradeLines.push(CH.candle.createPriceLine({ price: sl, color: th.down, lineWidth: 1, lineStyle: 3, axisLabelVisible: true, title: `${t.account_id} ${t.profit_locked ? "LOCK" : "SL"}` }));
+          if (t.tp1 && Number(t.tp1) > 0) CH.tradeLines.push(CH.candle.createPriceLine({ price: Number(t.tp1), color: th.up, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: `${t.account_id} TP1` }));
+          if (t.tp2 && Number(t.tp2) > 0) CH.tradeLines.push(CH.candle.createPriceLine({ price: Number(t.tp2), color: th.up, lineWidth: 2, lineStyle: 0, axisLabelVisible: true, title: `${t.account_id} TP2` }));
+        }
+      },
+      async drawExtraOverlays() {
+        if (!CH.candle || !CH.data.length) return;
+        for (const ln of CH.bosLines) { try { CH.candle.removePriceLine(ln); } catch (_) {} }
+        CH.bosLines = [];
+        let allMarks = [];
+        const showUt = this.indicatorsOn && this.ind.ut;
+        const showSt = this.indicatorsOn && this.ind.st;
+        const showBos = this.indicatorsOn && this.ind.bos;
+        if (CH.ut) CH.ut.applyOptions({ visible: showUt });
+        if (CH.st) CH.st.applyOptions({ visible: showSt });
+        if (showUt && CH.ut) {
+          const r1h = await this._getMtfCandles("1h");
+          if (r1h.length) {
+            const ut = this._calcUTBot(r1h, 1, 10);
+            CH.ut.setData(this._mapMtfToChart(ut.line));
+            allMarks.push(...ut.marks);
+          }
+        }
+        if (showSt && CH.st) {
+          const r1d = await this._getMtfCandles("1d");
+          if (r1d.length) CH.st.setData(this._mapMtfToChart(this._calcSupertrend(r1d, 10, 3.0)));
+        }
+        if (showBos) {
+          const r4h = await this._getMtfCandles("4h");
+          if (r4h.length) {
+            const bos = this._calcMTFBOS(r4h, 3);
+            if (bos.lastSH) CH.bosLines.push(CH.candle.createPriceLine({ price: bos.lastSH, color: "rgba(56,189,248,0.65)", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "4H SH" }));
+            if (bos.lastSL) CH.bosLines.push(CH.candle.createPriceLine({ price: bos.lastSL, color: "rgba(245,194,107,0.65)", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "4H SL" }));
+            allMarks.push(...bos.marks);
+          }
+        }
+        try { CH.candle.setMarkers(this._snapMarksToChart(allMarks)); } catch (_) {}
       },
 
       /* ---------- chart engine ---------- */
@@ -344,6 +548,8 @@
           CH.main.priceScale("vol").applyOptions({ scaleMargins: { top: 0.86, bottom: 0 } });
           CH.e20 = CH.main.addLineSeries({ color: th.ice, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, visible: false });
           CH.e50 = CH.main.addLineSeries({ color: th.gold, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, visible: false });
+          CH.ut = CH.main.addLineSeries({ lineWidth: 2, priceLineVisible: false, lastValueVisible: true, title: "UT 1H", crosshairMarkerVisible: false, visible: false });
+          CH.st = CH.main.addLineSeries({ lineWidth: 2, priceLineVisible: false, lastValueVisible: true, title: "ST 1D", crosshairMarkerVisible: false, visible: false });
           CH.main.subscribeCrosshairMove((p) => {
             const d = p && p.seriesData ? p.seriesData.get(CH.candle) : null;
             if (d) this.legend = { o: d.open, h: d.high, l: d.low, c: d.close };
@@ -361,13 +567,16 @@
           CH.vol.setData(rows.map((c) => ({ time: Math.floor(c.open_time / 1000), value: c.volume, color: c.close >= c.open ? ZM.rgb("--c-profit", 0.28) : ZM.rgb("--c-loss", 0.28) })));
           CH.e20.setData(ZM.calcEMA(rows, 20));
           CH.e50.setData(ZM.calcEMA(rows, 50));
+          this.cdUp = Number(last.close) >= Number(last.open);
           this.legend = { o: last.open, h: last.high, l: last.low, c: last.close };
+          this.drawTradeLines();
+          this.drawExtraOverlays();
         }
         const emaOn = this.indicatorsOn && this.ind.ema;
         CH.e20.applyOptions({ visible: emaOn }); CH.e50.applyOptions({ visible: emaOn });
         this.renderSubs();
         this.resizeAll();
-        if (fit) CH.main.timeScale().fitContent();
+        if (fit && rows.length > 120) { CH.main.timeScale().setVisibleLogicalRange({ from: rows.length - 120, to: rows.length + 6 }); } else if (fit) { CH.main.timeScale().fitContent(); }
       },
       renderSubs() {
         if (!this.indicatorsOn || !window.LightweightCharts) { this.syncCharts(); return; }

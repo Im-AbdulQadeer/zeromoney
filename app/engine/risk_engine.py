@@ -239,6 +239,15 @@ def evaluate_order_risk(
     if not (math.isfinite(entry) and entry > 0.0 and math.isfinite(sl) and sl > 0.0 and math.isfinite(tp1) and tp1 > 0.0):
         return {"approved": False, "reason": "invalid_price_levels"}
 
+    if signal.get("entry_low") is not None and signal.get("entry_high") is not None:
+        try:
+            _el, _eh = float(signal["entry_low"]), float(signal["entry_high"])
+            _smid = (_el + _eh) * 0.5
+            if _smid > 0.0 and abs(entry - _smid) > max(abs(_eh - _el) * 2.5, entry * 0.010):
+                return {"approved": False, "reason": "entry_price_drifted_from_signal"}
+        except (TypeError, ValueError):
+            pass
+
     if side == "LONG":
         if not (sl < entry < tp1):
             return {"approved": False, "reason": "invalid_long_levels"}

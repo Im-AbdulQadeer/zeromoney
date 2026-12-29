@@ -121,23 +121,23 @@
         <div class="k-v num" :class="cls(avg.usd)" x-text="usdS(avg.usd)"></div>
         <div class="k-s num" x-text="rsS(avg.pkr) + ' · closed trades'"></div>
       </div>
-      <div class="zr-kpi wide edge-up">
+      <div class="zr-kpi wide">
         <span class="k-l up">Best trade</span>
         <template x-if="sum.best_trade"><div>
           <div class="mt-1.5 flex items-center gap-1.5 flex-wrap"><span class="num font-bold t-head text-[14px]" x-text="sum.best_trade.symbol"></span><span class="chip" :class="sum.best_trade.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="sum.best_trade.side"></span></div>
-          <div class="num font-semibold up text-[15px] mt-1" x-text="usdS(sum.best_trade.realized_pnl)"></div>
+          <div class="num font-semibold text-[15px] mt-1" :class="cls(sum.best_trade.realized_pnl)" x-text="usdS(sum.best_trade.realized_pnl)"></div>
           <div class="k-s num" x-text="rsS(sum.best_trade.realized_pnl_pkr)"></div>
         </div></template>
-        <div x-show="!sum.best_trade" class="k-v t-muted">-</div>
+        <div x-show="!sum.best_trade" class="text-[12.5px] t-muted mt-1.5">No winning trade</div>
       </div>
-      <div class="zr-kpi wide edge-down">
+      <div class="zr-kpi wide">
         <span class="k-l down">Worst trade</span>
         <template x-if="sum.worst_trade"><div>
           <div class="mt-1.5 flex items-center gap-1.5 flex-wrap"><span class="num font-bold t-head text-[14px]" x-text="sum.worst_trade.symbol"></span><span class="chip" :class="sum.worst_trade.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="sum.worst_trade.side"></span></div>
           <div class="num font-semibold down text-[15px] mt-1" x-text="usdS(sum.worst_trade.realized_pnl)"></div>
           <div class="k-s num" x-text="rsS(sum.worst_trade.realized_pnl_pkr)"></div>
         </div></template>
-        <div x-show="!sum.worst_trade" class="k-v t-muted">-</div>
+        <div x-show="!sum.worst_trade" class="text-[12.5px] t-muted mt-1.5">No losing trade</div>
       </div>
     </div>
 
@@ -223,48 +223,7 @@
       </template>
     </section>
 
-    <!-- ============ Currently open / partial ============ -->
-    <section class="space-y-3" x-show="open.length > 0 || isToday">
-      <div class="flex items-center justify-between gap-2">
-        <h3 class="h-title text-[16px] font-semibold">Currently open / partial <span class="num t-muted text-[13px] font-medium" x-text="'· ' + open.length"></span></h3>
-        <span class="text-[11px] t-muted" x-text="isToday ? 'All active positions right now' : 'Opened on this day and still active'"></span>
-      </div>
-      <div x-show="open.length === 0" class="card p-8 text-center text-[13px] t-muted">No active trades right now.</div>
-      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-        <template x-for="t in open" :key="t.id">
-          <article class="zr-card is-open">
-            <div class="flex items-start justify-between gap-3">
-              <div class="min-w-0">
-                <div class="flex items-center gap-2 flex-wrap"><span class="badge-acc" :class="t.account_id" x-text="t.account_id"></span><a :href="'/coin/' + t.symbol" class="num zr-sym" x-text="t.symbol"></a><span class="chip" :class="t.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="t.side"></span><span class="chip" :class="t.status === 'PARTIAL' ? 'chip-gold' : 'chip-ice'" x-text="t.status"></span></div>
-                <div class="num text-[11px] t-muted mt-1.5" x-text="'Opened ' + pkt(t.opened_at) + ' PKT · ' + dur(t.duration_minutes)"></div>
-              </div>
-              <div class="text-right num flex-none">
-                <div class="text-[10px] t-muted uppercase tracking-wider">Banked</div>
-                <div class="font-bold text-[14px]" :class="cls(t.realized_pnl)" x-text="usdS(t.realized_pnl)"></div>
-                <div class="text-[10.5px]" :class="cls(t.realized_pnl)" x-text="rsS(t.realized_pnl_pkr)"></div>
-              </div>
-            </div>
-            <div class="mt-2.5 flex items-center gap-2 flex-wrap">
-              <span class="chip chip-gold" x-show="t.profit_locked">Profit locked</span>
-              <span class="chip num" x-text="'Qty ' + qty(t.remaining_qty) + ' / ' + qty(t.qty)"></span>
-            </div>
-            <div class="zr-cells num">
-              <div><span class="lbl">Entry</span><div class="cv" x-text="ZM.fmtPrice(t.entry_price)"></div></div>
-              <div><span class="lbl">Stop loss</span><div class="cv down" x-text="ZM.fmtPrice(t.stop_loss)"></div></div>
-              <div><span class="lbl">TP1 / TP2</span><div class="cv up" x-text="ZM.fmtPrice(t.tp1) + ' / ' + ZM.fmtPrice(t.tp2)"></div></div>
-              <div><span class="lbl">Fees / Funding</span><div class="cv" x-text="'$' + usd(t.fees_paid) + ' / ' + usdN(t.funding_paid)"></div></div>
-            </div>
-            {% if user and user.role == 'OWNER' %}
-            <template x-if="t.owner_details"><div class="zr-tags">
-              <span class="num text-[11px] t-head truncate-1" style="max-width:100%" x-text="t.owner_details.strategy_name || '-'"></span>
-              <span class="chip" :class="t.owner_details.exec_mode === 'MAKER' ? 'chip-ice' : 'chip-gold'" x-text="t.owner_details.exec_mode"></span>
-              <span class="chip" x-show="t.owner_details.auditor_grade" x-text="'Grade ' + t.owner_details.auditor_grade"></span>
-            </div></template>
-            {% endif %}
-          </article>
-        </template>
-      </div>
-    </section>
+    
   </div>
 
   <!-- ============ Midnight archives (collapsible, lazy-loaded) ============ -->
@@ -390,8 +349,8 @@
           for (const a of accts) {
             const m = a.summary || {};
             for (const k of ["closed_count", "open_count", "wins", "losses", "breakeven", "realized_pnl", "realized_pnl_pkr", "total_fees", "total_fees_pkr", "total_funding", "total_funding_pkr"]) s[k] += num(m[k]);
-            if (m.best_trade && (!s.best_trade || m.best_trade.realized_pnl > s.best_trade.realized_pnl)) s.best_trade = m.best_trade;
-            if (m.worst_trade && (!s.worst_trade || m.worst_trade.realized_pnl < s.worst_trade.realized_pnl)) s.worst_trade = m.worst_trade;
+            if (m.best_trade && m.best_trade.realized_pnl > 0 && (!s.best_trade || m.best_trade.realized_pnl > s.best_trade.realized_pnl)) s.best_trade = m.best_trade;
+            if (m.worst_trade && m.worst_trade.realized_pnl < 0 && (!s.worst_trade || m.worst_trade.realized_pnl < s.worst_trade.realized_pnl)) s.worst_trade = m.worst_trade;
           }
           for (const t of closed) { const p = num(t.realized_pnl); if (p > 0) gp += p; else if (p < 0) gl -= p; }
           s.profit_factor = gl > 0 ? Math.min(99, gp / gl) : (gp > 0 ? 99 : 0);

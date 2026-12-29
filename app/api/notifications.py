@@ -97,7 +97,8 @@ def update_notification_preferences(
 def list_notifications(
     account_id: Literal["A", "B"] | None = Query(default=None),
     unread_only: bool = Query(default=False),
-    limit: int = Query(default=50, ge=1, le=200),
+    ntypes: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=50, ge=1, le=500),
     user: AuthenticatedUser = Depends(require_auth),
 ) -> dict[str, Any]:
     """List notifications strictly isolated by role (Viewers never see OWNER alerts)."""
@@ -111,6 +112,11 @@ def list_notifications(
     if account_id is not None:
         where.append("account_id = ?")
         params.append(account_id)
+    if ntypes:
+        _tlist = [t.strip() for t in ntypes.split(",") if t.strip()]
+        if _tlist:
+            where.append(f"ntype IN ({','.join('?' for _ in _tlist)})")
+            params.extend(_tlist)
 
     unread_where = list(where) + ["is_read = 0"]
     unread_params = list(params)

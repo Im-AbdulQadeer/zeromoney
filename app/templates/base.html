@@ -15,7 +15,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
   <script defer src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+  <script defer src="/static/js/alpine.min.js?v=3.14.8"></script>
   <link rel="stylesheet" href="/static/css/app.css?v=22">
   <script>
     window.ZM_CTX = { auth: {{ 'true' if user else 'false' }}, role: {{ (user.role if user else '')|tojson }}, email: {{ (user.email if user else '')|tojson }} };

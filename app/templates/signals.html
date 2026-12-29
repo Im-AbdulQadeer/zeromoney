@@ -7,10 +7,17 @@
 <div x-data="signalsPage()" x-init="load()" class="stagger space-y-5">
 
   <section class="flex flex-wrap items-center justify-between gap-3">
-    <div class="seg">
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="seg">
+        <button type="button" class="seg-b" :class="acc === '' ? 'on on-gold' : ''" @click="acc=''; load()">Both</button>
+        <button type="button" class="seg-b" :class="acc === 'A' ? 'on on-profit' : ''" @click="acc='A'; load()">A</button>
+        <button type="button" class="seg-b" :class="acc === 'B' ? 'on on-gold' : ''" @click="acc='B'; load()">B</button>
+      </div>
+      <div class="seg">
       <button type="button" class="seg-b" :class="tier === '' ? 'on on-gold' : ''" @click="tier=''; load()">All</button>
       <button type="button" class="seg-b" :class="tier === 'STRONG' ? 'on on-profit' : ''" @click="tier='STRONG'; load()">STRONG</button>
       <button type="button" class="seg-b" :class="tier === 'PRACTICE' ? 'on on-gold' : ''" @click="tier='PRACTICE'; load()">PRACTICE</button>
+      </div>
     </div>
     <div class="flex flex-wrap items-center gap-3 w-full sm:w-auto">
       <div class="field flex-1 sm:w-56 sm:flex-none"><i data-lucide="search" class="ico"></i><input x-model="search" @input.debounce.250ms="load()" type="text" placeholder="Search coin…" class="input input-sm" style="padding-left:36px"></div>
@@ -18,21 +25,71 @@
     </div>
   </section>
 
-  <section class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+  <section class="grid grid-cols-2 sm:grid-cols-3 gap-3" style="position:relative;z-index:60">
     <div class="card spot p-4"><div class="eyebrow">Live Signals</div><div class="disp text-[26px] font-semibold up mt-1" x-text="confirmedList.length"></div></div>
     <div class="card spot p-4"><div class="eyebrow">Active Entry</div><div class="disp text-[26px] font-semibold ice mt-1" x-text="activeEntryCount"></div></div>
-    <div class="card spot p-4 col-span-2 sm:col-span-1 flex flex-col justify-between gap-1.5">
+    <div class="card spot p-4 col-span-2 sm:col-span-1 flex flex-col justify-between gap-1.5" style="overflow:visible;position:relative;z-index:60">
       <label for="sig-sort" class="eyebrow gold">Sort by</label>
-      <select id="sig-sort" x-model="sortBy"
-              class="w-full rounded-xl px-3 py-1.5 text-[12.5px] font-semibold cursor-pointer outline-none transition"
-              style="background:var(--surface-solid, #0b1117);border:1px solid rgb(var(--c-gold)/.32);color:inherit">
-        <option value="confirmed" style="background:var(--surface-solid, #0b1117)">Confirmed first</option>
-        <option value="closing" style="background:var(--surface-solid, #0b1117)">Entry closing soon</option>
-        <option value="score" style="background:var(--surface-solid, #0b1117)">Highest score</option>
-        <option value="newest" style="background:var(--surface-solid, #0b1117)">Newest first</option>
-        <option value="past" style="background:var(--surface-solid, #0b1117)">Past signals</option>
-        <option value="dismissed" style="background:var(--surface-solid, #0b1117)">Dismissed signals</option>
-      </select>
+      <div x-data="{ open: false, labels: {'confirmed': 'Confirmed first', 'closing': 'Entry closing soon', 'score': 'Highest score', 'newest': 'Newest first', 'past': 'Past signals', 'dismissed': 'Dismissed signals'} }" @click.outside="open = false" class="relative w-full" :style="open ? 'z-index:80' : 'z-index:10'">
+      <button type="button" @click="open = !open"
+              class="w-full flex items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-[12.5px] font-semibold cursor-pointer transition"
+              style="background:var(--surface-2, rgba(255,255,255,0.04));border:1px solid rgb(var(--c-gold)/.32);color:inherit">
+        <span class="truncate" x-text="labels[sortBy] || 'Confirmed first'"></span>
+        <svg class="w-3.5 h-3.5 t-muted shrink-0 transition-transform duration-150" :style="open ? 'transform:rotate(180deg)' : ''" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div x-show="open" x-transition.opacity.duration.120ms x-cloak
+           class="absolute right-0 mt-1.5 w-full min-w-[180px] rounded-2xl p-1.5 space-y-0.5"
+           style="background:var(--surface-solid, #0b1117);border:1px solid rgba(255,255,255,0.12);box-shadow:0 18px 42px rgba(0,0,0,0.58);backdrop-filter:blur(16px);z-index:60">
+        <button type="button" @click="sortBy = 'confirmed'; open = false; "
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] text-left transition cursor-pointer"
+                :style="sortBy === 'confirmed' ? 'background:rgb(var(--c-gold)/.16);color:rgb(var(--c-gold));font-weight:600' : 'color:inherit'"
+                onmouseover="if(!this.style.background.includes('.16'))this.style.background='rgba(255,255,255,0.06)'"
+                onmouseout="if(!this.style.background.includes('.16'))this.style.background='transparent'">
+          <span>Confirmed first</span>
+          <span x-show="sortBy === 'confirmed'" class="text-[11px]">✓</span>
+        </button>
+        <button type="button" @click="sortBy = 'closing'; open = false; "
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] text-left transition cursor-pointer"
+                :style="sortBy === 'closing' ? 'background:rgb(var(--c-gold)/.16);color:rgb(var(--c-gold));font-weight:600' : 'color:inherit'"
+                onmouseover="if(!this.style.background.includes('.16'))this.style.background='rgba(255,255,255,0.06)'"
+                onmouseout="if(!this.style.background.includes('.16'))this.style.background='transparent'">
+          <span>Entry closing soon</span>
+          <span x-show="sortBy === 'closing'" class="text-[11px]">✓</span>
+        </button>
+        <button type="button" @click="sortBy = 'score'; open = false; "
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] text-left transition cursor-pointer"
+                :style="sortBy === 'score' ? 'background:rgb(var(--c-gold)/.16);color:rgb(var(--c-gold));font-weight:600' : 'color:inherit'"
+                onmouseover="if(!this.style.background.includes('.16'))this.style.background='rgba(255,255,255,0.06)'"
+                onmouseout="if(!this.style.background.includes('.16'))this.style.background='transparent'">
+          <span>Highest score</span>
+          <span x-show="sortBy === 'score'" class="text-[11px]">✓</span>
+        </button>
+        <button type="button" @click="sortBy = 'newest'; open = false; "
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] text-left transition cursor-pointer"
+                :style="sortBy === 'newest' ? 'background:rgb(var(--c-gold)/.16);color:rgb(var(--c-gold));font-weight:600' : 'color:inherit'"
+                onmouseover="if(!this.style.background.includes('.16'))this.style.background='rgba(255,255,255,0.06)'"
+                onmouseout="if(!this.style.background.includes('.16'))this.style.background='transparent'">
+          <span>Newest first</span>
+          <span x-show="sortBy === 'newest'" class="text-[11px]">✓</span>
+        </button>
+        <button type="button" @click="sortBy = 'past'; open = false; "
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] text-left transition cursor-pointer"
+                :style="sortBy === 'past' ? 'background:rgb(var(--c-gold)/.16);color:rgb(var(--c-gold));font-weight:600' : 'color:inherit'"
+                onmouseover="if(!this.style.background.includes('.16'))this.style.background='rgba(255,255,255,0.06)'"
+                onmouseout="if(!this.style.background.includes('.16'))this.style.background='transparent'">
+          <span>Past signals</span>
+          <span x-show="sortBy === 'past'" class="text-[11px]">✓</span>
+        </button>
+        <button type="button" @click="sortBy = 'dismissed'; open = false; "
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] text-left transition cursor-pointer"
+                :style="sortBy === 'dismissed' ? 'background:rgb(var(--c-gold)/.16);color:rgb(var(--c-gold));font-weight:600' : 'color:inherit'"
+                onmouseover="if(!this.style.background.includes('.16'))this.style.background='rgba(255,255,255,0.06)'"
+                onmouseout="if(!this.style.background.includes('.16'))this.style.background='transparent'">
+          <span>Dismissed signals</span>
+          <span x-show="sortBy === 'dismissed'" class="text-[11px]">✓</span>
+        </button>
+      </div>
+    </div>
     </div>
   </section>
 
@@ -198,7 +255,7 @@
 <script>
   function signalsPage() {
     return {
-      tier: "", search: "", pinnedOnly: false, sortBy: "confirmed", signals: [], loaded: false, _poll: null,
+      acc: "", tier: "", search: (new URLSearchParams(window.location.search).get("search") || ""), pinnedOnly: false, sortBy: "confirmed", signals: [], loaded: false, _poll: null,
       baseList() {
         return this.pinnedOnly ? this.signals.filter((s) => s.pinned) : this.signals;
       },
@@ -286,6 +343,7 @@
       async load() {
         if (!this._poll) this._poll = ZM.poll(() => this.load(), 15000);
         const p = new URLSearchParams({ limit: "150" });
+        if (this.acc) p.set("account_id", this.acc);
         if (this.tier) p.set("tier", this.tier);
         if (this.search.trim()) p.set("search", this.search.trim());
         const d = await ZM.get("/api/signals?" + p.toString());
