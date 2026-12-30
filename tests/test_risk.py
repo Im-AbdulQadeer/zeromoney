@@ -71,7 +71,7 @@ def test_account_b_strict_guards(tmp_path: Path) -> None:
         r2 = open_paper_trade(conn, "B", _sig(tier="STRONG"), market_price=100.0, vault_approved=False, now_dt=NOW, tz_name="UTC")
         assert r2 == {"opened": False, "reason": "vault_approval_required"}
 
-        # Coin with min_notional=20 and 5% SL forces $1.00 risk > B's $0.35 cap -> REJECTED!
+        # Coin with min_notional=20 and 5% SL forces $1.00 risk > B's $0.30 cap -> REJECTED!
         r3 = open_paper_trade(
             conn, "B", _sig(symbol="BIGMINUSDT", sl=95.0, tp1=107.5, tp2=112.5),
             market_price=100.0, vault_approved=True, now_dt=NOW, tz_name="UTC",

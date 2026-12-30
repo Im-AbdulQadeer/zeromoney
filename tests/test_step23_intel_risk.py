@@ -118,10 +118,10 @@ def test_portfolio_heat_and_margin_guards_with_be_unlock(tmp_path: Path) -> None
         # 4th unlocked trade pushes total heat > 3.5%
         r4 = evaluate_order_risk(conn, "A", _sig("XRPUSDT", side="SHORT", sl=102.0, tp1=97.0, tp2=94.0), entry_price=100.0, now_dt=NOW)
         assert r4["approved"] is False and r4["reason"] == "portfolio_heat_cap_reached"
-        # Account B: 2 trades at 2% SL use ~$7.00 margin (70%); 3rd exceeds 80% cap!
-        assert open_paper_trade(conn, "B", _sig("BTCUSDT"), market_price=100.0, vault_approved=True, now_dt=NOW, tz_name="UTC")["opened"] is True
-        assert open_paper_trade(conn, "B", _sig("ETHUSDT"), market_price=100.0, vault_approved=True, now_dt=NOW, tz_name="UTC")["opened"] is True
-        r3b = open_paper_trade(conn, "B", _sig("SOLUSDT"), market_price=100.0, vault_approved=True, now_dt=NOW, tz_name="UTC")
+        # Account B ($20, 1.5%=$0.30): 2 trades at 0.8% SL use ~$12+ margin (~60%+); 3rd exceeds 80% cap!
+        assert open_paper_trade(conn, "B", _sig("BTCUSDT", sl=99.2, tp1=101.2, tp2=102.4), market_price=100.0, vault_approved=True, now_dt=NOW, tz_name="UTC")["opened"] is True
+        assert open_paper_trade(conn, "B", _sig("ETHUSDT", sl=99.2, tp1=101.2, tp2=102.4), market_price=100.0, vault_approved=True, now_dt=NOW, tz_name="UTC")["opened"] is True
+        r3b = open_paper_trade(conn, "B", _sig("SOLUSDT", sl=99.2, tp1=101.2, tp2=102.4), market_price=100.0, vault_approved=True, now_dt=NOW, tz_name="UTC")
         assert r3b["opened"] is False and r3b["reason"] == "portfolio_margin_cap_reached"
 
 

@@ -168,6 +168,8 @@ class AutonomousScheduler:
         self._monitor_task: asyncio.Task[None] | None = None
         self._monitor_ok_mono: float | None = None
         self._monitor_restarts = 0
+        self._push_task: asyncio.Task[None] | None = None
+        self._last_push_kick_mono = 0.0
         self._scan_offset = 0
         self._last_scan_mono = 0.0
         self._last_oversight_mono = 0.0
@@ -191,7 +193,7 @@ class AutonomousScheduler:
         if mt is None or mt.done():
             return False
         age = self.monitor_age_sec
-        return age is None or age <= MONITOR_STALE_SECONDS
+        return age is not None and age <= MONITOR_STALE_SECONDS
 
     @property
     def is_running(self) -> bool:
@@ -206,17 +208,61 @@ class AutonomousScheduler:
             "intel": self._intel.get_status(),
         }
 
+    def _spawn_monitor(self) -> None:
+        self._monitor_ok_mono = time.monotonic()
+        task = asyncio.create_task(self._monitor_loop(), name="trade-monitor")
+        task.add_done_callback(self._on_monitor_done)
+        self._monitor_task = task
+
+    def _on_monitor_done(self, task: asyncio.Task[None]) -> None:
+        if task.cancelled() or self._monitor_task is not task:
+            return
+        with suppress(RuntimeError):
+            asyncio.get_running_loop().call_later(1.0, self._ensure_monitor_alive)
+
+    def _ensure_main_alive(self) -> bool:
+        t = self._task
+        if t is None or not t.done() or t.cancelled():
+            return False
+        logger.error("autonomous-scheduler task died: %r - restarting", t.exception())
+        self._task = asyncio.create_task(self._main_loop(), name="autonomous-scheduler")
+        return True
+
     def _ensure_monitor_alive(self) -> bool:
         mt = self._monitor_task
-        if mt is None or not mt.done():
+        if mt is None:
+            return False
+        if not mt.done():
+            age = self.monitor_age_sec
+            if age is not None and age > MONITOR_STALE_SECONDS * 3.0:
+                logger.error("trade-monitor wedged for %.0fs - restarting", age)
+                mt.cancel()
+                self._spawn_monitor()
+                self._monitor_restarts += 1
+                return True
             return False
         with suppress(asyncio.CancelledError, Exception):
             exc = mt.exception()
             if exc is not None:
                 logger.error("trade-monitor task died: %r - restarting", exc)
-        self._monitor_task = asyncio.create_task(self._monitor_loop(), name="trade-monitor")
+        self._spawn_monitor()
         self._monitor_restarts += 1
         return True
+
+    def _kick_push(self) -> None:
+        t = self._push_task
+        if t is not None and not t.done():
+            return
+        db = self._cfg().db_file
+        self._last_push_kick_mono = time.monotonic()
+        async def _run() -> None:
+            try:
+                await asyncio.to_thread(dispatch_pending_notifications_detached, db)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.debug("Push dispatch skipped: %s", exc)
+        self._push_task = asyncio.create_task(_run(), name="push-dispatch")
 
     def start(self) -> None:
         main_alive = self._task is not None and not self._task.done()
@@ -226,15 +272,17 @@ class AutonomousScheduler:
         if not main_alive:
             self._task = asyncio.create_task(self._main_loop(), name="autonomous-scheduler")
         if not mon_alive:
-            self._monitor_task = asyncio.create_task(self._monitor_loop(), name="trade-monitor")
+            self._spawn_monitor()
         logger.info("AutonomousScheduler started.")
 
     async def stop(self) -> None:
         task = self._task
         mon = self._monitor_task
+        push = self._push_task
         self._task = None
         self._monitor_task = None
-        for t in (task, mon):
+        self._push_task = None
+        for t in (task, mon, push):
             if t is not None:
                 t.cancel()
                 with suppress(asyncio.CancelledError):
@@ -311,7 +359,7 @@ class AutonomousScheduler:
             etype = ev.get("event")
             if etype == "SOFT_LOCKED":
                 _insert_notification(
-                    conn, account_id=acct, audience="ALL", ntype="profit_locked",
+                    conn, account_id=acct, audience="OWNER", ntype="profit_locked",
                     title=f"[{acct}] Profit Protected: {sym}",
                     body="Protective stop adjusted to safeguard open gains.",
                     sentiment="PROFIT",
@@ -352,6 +400,8 @@ class AutonomousScheduler:
 
     async def run_fast_monitor(self) -> dict[str, Any]:
         """Manage open trades & Shadow positions using live in-memory WS quotes."""
+        if (time.monotonic() - self._last_push_kick_mono) >= 15.0:
+            self._kick_push()
         open_syms = await asyncio.to_thread(self._collect_open_symbols)
         quotes = self._market.get_live_quotes(open_syms) if open_syms else {}
         live_prices = {
@@ -366,12 +416,27 @@ class AutonomousScheduler:
 
         if open_syms and self._cfg().enable_live_feeds:
             _age = self._market.get_status().get("last_tick_age_sec")
-            if _age is None or _age > 10.0:
+            _stale_fn = getattr(self._market, "get_stale_symbols", None)
+            _stale_map = _stale_fn(open_syms, 15.0) if callable(_stale_fn) else {}
+            _need_rest = list(open_syms) if (_age is None or _age > 10.0) else sorted(_stale_map.keys())
+            if _need_rest:
                 try:
-                    _rp = await self._market.refresh_open_prices_rest(open_syms)
+                    _rp = await self._market.refresh_open_prices_rest(_need_rest)
                     live_prices.update(_rp)
                 except Exception as _rexc:
                     logger.debug("REST price fallback skipped: %s", _rexc)
+            if callable(_stale_fn):
+                _still = _stale_fn(open_syms, 60.0)
+                if _still:
+                    _amap = getattr(self, "_stale_alert_mono", None)
+                    if _amap is None:
+                        _amap = {}
+                        self._stale_alert_mono = _amap
+                    _now_m = time.monotonic()
+                    for _ss, _sa in _still.items():
+                        if (_now_m - _amap.get(_ss, 0.0)) >= 600.0:
+                            _amap[_ss] = _now_m
+                            logger.warning("STALE SYMBOL PRICE: %s age=%ss (WS+REST unresolved)", _ss, _sa)
 
         if not open_syms and not record_snap:
             return {"A_events": 0, "B_events": 0, "shadow_events": 0}
@@ -382,20 +447,19 @@ class AutonomousScheduler:
             ev_s = []
             with transaction(self._cfg().db_file) as conn:
                 ev_a = run_trade_management_step(
-                    conn, "A", live_prices, atr_map=self._atr_map, funding_map=(self._intel.get_funding_map() if self._cfg().enable_live_feeds else None), record_snapshot=record_snap
+                    conn, "A", live_prices, atr_map=self._atr_map, funding_map=(self._intel.get_funding_map() if self._cfg().enable_live_feeds else None), funding_interval_map=(self._intel.get_funding_interval_map() if self._cfg().enable_live_feeds else None), record_snapshot=record_snap
                 )
                 ev_b = run_trade_management_step(
-                    conn, "B", live_prices, atr_map=self._atr_map, funding_map=(self._intel.get_funding_map() if self._cfg().enable_live_feeds else None), record_snapshot=record_snap
+                    conn, "B", live_prices, atr_map=self._atr_map, funding_map=(self._intel.get_funding_map() if self._cfg().enable_live_feeds else None), funding_interval_map=(self._intel.get_funding_interval_map() if self._cfg().enable_live_feeds else None), record_snapshot=record_snap
                 )
                 ev_s = manage_shadow_trades(conn, live_prices)
                 self._emit_trade_events_notifications(conn, ev_a + ev_b)
-            try:
-                dispatch_pending_notifications_detached(self._cfg().db_file)
-            except Exception as _pexc:
-                logger.debug("Push dispatch skipped: %s", _pexc)
             return {"A_events": len(ev_a), "B_events": len(ev_b), "shadow_events": len(ev_s)}
 
-        return await asyncio.to_thread(_work)
+        _res = await asyncio.to_thread(_work)
+        if _res["A_events"] or _res["B_events"]:
+            self._kick_push()
+        return _res
 
     async def run_scan_cycle(
         self, *, symbols: list[str] | None = None, inter_delay: float = SCAN_INTER_COIN_DELAY_SECONDS
@@ -505,7 +569,7 @@ class AutonomousScheduler:
                             for _ac in ("A", "B"):
                                 _evg = run_trade_management_step(
                                     conn, _ac, _px_full, atr_map=self._atr_map,
-                                    funding_map=(self._intel.get_funding_map() if cfg.enable_live_feeds else None),
+                                    funding_map=(self._intel.get_funding_map() if cfg.enable_live_feeds else None), funding_interval_map=(self._intel.get_funding_interval_map() if cfg.enable_live_feeds else None),
                                     exit_signals=_ex_map, now_dt=_now_g,
                                 )
                                 if _evg:
@@ -553,11 +617,6 @@ class AutonomousScheduler:
                         s_sig = evaluate_symbol(sym, c15, c1h, c4h, strategies=[ts], btc_gate=btc_gate, intel=intel_data, btc_candles_15m=b15, candles_1d=c1d)
                         if s_sig is not None and open_shadow_trade(conn, ts["id"], s_sig, market_price=market_price).get("opened"):
                             os_ += 1
-                if s_cnt or oa or ob:
-                    try:
-                        dispatch_pending_notifications_detached(cfg.db_file)
-                    except Exception as _pexc:
-                        logger.debug("Push dispatch skipped: %s", _pexc)
                 return s_cnt, oa, ob, os_
 
             try:
@@ -568,6 +627,8 @@ class AutonomousScheduler:
                 logger.warning("Scan apply error for %s: %s", sym, exc)
                 continue
             signals_found += sc; opened_a += oa; opened_b += ob; opened_shadow += os_
+            if sc or oa or ob:
+                self._kick_push()
             if inter_delay > 0:
                 await asyncio.sleep(inter_delay)
 
@@ -615,7 +676,7 @@ class AutonomousScheduler:
 
         def _work() -> dict[str, Any]:
             with transaction(cfg.db_file) as conn:
-                promo = evaluate_shadow_promotions(conn)
+                promo = evaluate_shadow_promotions(conn, auto_promote=False)
                 ov = run_hourly_oversight(conn, ws_connected=ws_ok)
                 _need_ai["aud"] = int(ov.get("trades_audited", 0))
                 _need_ai["tkt"] = len(ov.get("new_tickets") or [])
@@ -842,7 +903,7 @@ class AutonomousScheduler:
                         ins["technique_name"] = nm
                         ins["params_json"] = _aj.dumps(params, sort_keys=True)
                         ins["exec_mode"] = "MAKER"
-                        ins["status"] = "PROMOTED"
+                        ins["status"] = "TESTING"  # v2-step46: never auto-promote without Owner approval
                         for tk in ("created_at", "updated_at", "promoted_at"):
                             if tk in ins: ins[tk] = now_iso
                         if "archived_at" in ins: ins["archived_at"] = None
@@ -880,6 +941,7 @@ class AutonomousScheduler:
         await asyncio.sleep(5.0)
         while True:
             try:
+                self._ensure_main_alive()
                 await self.run_fast_monitor()
                 self._monitor_ok_mono = time.monotonic()
             except asyncio.CancelledError:

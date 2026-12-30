@@ -70,7 +70,7 @@ def test_shadow_isolation_and_partial_profit_lock(tmp_path: Path) -> None:
         acc_a = conn.execute("SELECT cash, equity FROM accounts WHERE id = 'A';").fetchone()
         acc_b = conn.execute("SELECT cash, equity FROM accounts WHERE id = 'B';").fetchone()
         assert acc_a["cash"] == 1000.0 and acc_a["equity"] == 1000.0
-        assert acc_b["cash"] == 10.0 and acc_b["equity"] == 10.0
+        assert acc_b["cash"] == 20.0 and acc_b["equity"] == 20.0
         assert conn.execute("SELECT COUNT(*) FROM trades;").fetchone()[0] == 0
 
 

@@ -501,6 +501,7 @@ async def get_public_coin_detail(
     sym = symbol.upper().strip()
     if not sym or len(sym) > 30 or not sym.isalnum():
         raise HTTPException(status_code=400, detail="Invalid symbol.")
+    limit = next((x for x in (200, 500, 1000) if limit <= x), 1000)
 
     cfg = get_settings()
     rate = _pkr_rate(request)
@@ -533,7 +534,7 @@ async def get_public_coin_detail(
             }
             pinned = sym in pins
             srow = conn.execute(
-                "SELECT id, account_id, symbol, side, timeframe, tier, score, entry_low, entry_high, stop_loss, tp1, tp2, rr, status, expires_at, created_at FROM signals WHERE symbol = ? ORDER BY id DESC LIMIT 1;",
+                "SELECT id, account_id, symbol, side, timeframe, tier, score, entry_low, entry_high, stop_loss, tp1, tp2, rr, status, expires_at, created_at FROM signals WHERE symbol = ? ORDER BY CASE WHEN UPPER(COALESCE(status, '')) IN ('REJECTED', 'EXPIRED', 'DISMISSED', 'CANCELLED') THEN 1 ELSE 0 END ASC, COALESCE(substr(created_at, 1, 13), '') DESC, CASE WHEN account_id = 'B' THEN 0 ELSE 1 END ASC, id DESC LIMIT 1;",
                 (sym,),
             ).fetchone()
             if srow is not None:

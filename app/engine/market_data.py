@@ -471,6 +471,7 @@ class MarketDataService:
         self._dirty_symbols: set[str] = set()
         self._ws_connected = False
         self._last_tick_mono: float | None = None
+        self._symbol_tick_mono: dict[str, float] = {}
         self._last_sync_at: str | None = None
         self._rest_ban_until_mono: float = 0.0
         self._empty_retry_count: int = 0
@@ -699,6 +700,7 @@ class MarketDataService:
                 coin.updated_at = now_iso
                 coin.recompute_eligibility()
                 self._dirty_symbols.add(symbol)
+                self._symbol_tick_mono[symbol] = time.monotonic()
                 applied += 1
             if applied > 0:
                 self._last_tick_mono = time.monotonic()
@@ -915,6 +917,26 @@ class MarketDataService:
                     (key, val, now_iso),
                 )
 
+    def get_stale_symbols(self, symbols: list[str], max_age_sec: float = 15.0) -> dict[str, float | None]:
+        """Return {symbol: age_sec_or_None} for symbols missing a recent price tick."""
+        if not symbols:
+            return {}
+        now_mono = time.monotonic()
+        out: dict[str, float | None] = {}
+        with self._state_lock:
+            for raw in symbols:
+                sym = str(raw).upper().strip()
+                if not sym:
+                    continue
+                ts = self._symbol_tick_mono.get(sym)
+                if ts is None:
+                    out[sym] = None
+                else:
+                    age = round(max(0.0, now_mono - ts), 1)
+                    if age > max_age_sec:
+                        out[sym] = age
+        return out
+
     async def refresh_open_prices_rest(self, symbols: list[str]) -> dict[str, float]:
         """Lightweight REST fallback when WS ticks are stale."""
         want = {s.upper().strip() for s in symbols if s}
@@ -947,6 +969,7 @@ class MarketDataService:
                         coin.last_price = px
                         coin.updated_at = now_iso
                         self._dirty_symbols.add(sym)
+                        self._symbol_tick_mono[sym] = time.monotonic()
         return out
 
     def get_status(self) -> dict[str, Any]:

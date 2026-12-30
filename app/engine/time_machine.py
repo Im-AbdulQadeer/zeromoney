@@ -62,6 +62,9 @@ def simulate_single_trade(
     max_hold_bars: int = DEFAULT_MAX_HOLD_BARS,
     notional: float = SIM_NOTIONAL_USDT,
     maker_entry: bool = False,
+    gap_stops: bool = False,
+    soft_locks: bool = False,
+    locked_hold_bars: int | None = None,
 ) -> dict[str, Any] | None:
     """Simulate one trade starting at candles[entry_index]['open'] (next-bar fill).
 
@@ -101,12 +104,20 @@ def simulate_single_trade(
             return None
 
     last_bar = min(len(candles) - 1, entry_index + max(1, int(max_hold_bars)) - 1)
+    _hard_cap = last_bar
+    if locked_hold_bars:
+        _hard_cap = max(last_bar, min(len(candles) - 1, entry_index + int(locked_hold_bars) - 1))
+    lock_index: int | None = None
+    _sd0 = float(stop_dist)
+    _cost_u = entry_fill * (MAKER_FEE_PCT + TAKER_FEE_PCT + SLIPPAGE_PCT)
     exit_index = last_bar
     exit_reason = "TIME_STOP"
     exit_fill_last = _fill_exit(float(candles[last_bar]["close"]), side)
     max_adverse_pct = 0.0
 
-    for j in range(entry_index, last_bar + 1):
+    for j in range(entry_index, _hard_cap + 1):
+        if j > last_bar:
+            break
         bar = candles[j]
         hi = float(bar["high"])
         lo = float(bar["low"])
@@ -122,7 +133,11 @@ def simulate_single_trade(
         # 1) PESSIMISTIC STOP-LOSS CHECK FIRST (runs before TP1/TP2!)
         sl_hit = (lo <= stop_loss) if side == "LONG" else (hi >= stop_loss)
         if sl_hit:
-            fill = _fill_exit(stop_loss, side)
+            _raw_stop = stop_loss
+            if gap_stops:
+                _bo = float(bar["open"])
+                _raw_stop = min(stop_loss, _bo) if side == "LONG" else max(stop_loss, _bo)
+            fill = _fill_exit(_raw_stop, side)
             if side == "LONG":
                 realized_gross += (fill - entry_fill) * remaining_qty
             else:
@@ -177,6 +192,26 @@ def simulate_single_trade(
                 else:
                     stop_loss = min(stop_loss, cl + trail_atr_mult * atr_val)
 
+        if soft_locks and _sd0 > 0.0:
+            _best = hi if side == "LONG" else lo
+            _r = ((_best - entry_fill) if side == "LONG" else (entry_fill - _best)) / _sd0
+            _off = None
+            if _r >= 3.0:
+                _off = max(2.0 * _sd0, _cost_u * 1.4)
+            elif _r >= 2.0:
+                _off = max(1.0 * _sd0, _cost_u * 1.4)
+            elif (not profit_locked) and _r >= 1.0:
+                _off = max(0.50 * _sd0, _cost_u * 1.4)
+            if _off is not None:
+                _soft = (entry_fill + _off) if side == "LONG" else (entry_fill - _off)
+                if (side == "LONG" and _soft > stop_loss) or (side == "SHORT" and _soft < stop_loss):
+                    stop_loss = _soft
+
+        if profit_locked and locked_hold_bars:
+            last_bar = max(last_bar, min(len(candles) - 1, entry_index + int(locked_hold_bars) - 1))
+        if lock_index is None and ((side == "LONG" and stop_loss >= entry_fill) or (side == "SHORT" and stop_loss <= entry_fill)):
+            lock_index = j
+
     # Close any remaining position at TIME_STOP candle close
     if remaining_qty > 0.0:
         fill = _fill_exit(float(candles[last_bar]["close"]), side)
@@ -188,6 +223,7 @@ def simulate_single_trade(
         remaining_qty = 0.0
         exit_fill_last = fill
         exit_reason = "TIME_STOP"
+        exit_index = last_bar
 
     net_pnl = realized_gross - fees_paid
     return {
@@ -198,6 +234,7 @@ def simulate_single_trade(
         "exit_fill": round(exit_fill_last, 8),
         "exit_reason": exit_reason,
         "profit_locked": profit_locked,
+        "lock_index": lock_index,
         "gross_pnl": round(realized_gross, 6),
         "fees": round(fees_paid, 6),
         "net_pnl": round(net_pnl, 6),

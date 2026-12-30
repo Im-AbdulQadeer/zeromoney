@@ -4,7 +4,7 @@ Non-bypassable hard checks:
 - Exact Decimal stepSize rounding (ROUND_DOWN — never rounds up risk)
 - Mandatory Stop-Loss on correct side with [0.4%, 6.0%] distance bounds
 - Account A (1,000 USDT): 3% daily stop, 1% max risk/trade, max 4 open, 3-loss 4h cooldown
-- Account B (10 USDT): STRONG + Knowledge Vault ONLY, 1 USDT daily stop, <=0.35 USDT
+- Account B (20 USDT): STRONG + Knowledge Vault ONLY, 1 USDT daily stop, <=0.30 USDT
   risk/trade, max 3 open, 2-loss 6h cooldown, fee-drag <= 20% of TP1 gross profit
 - Duplicate open symbol guard per account & approximate liquidation buffer guard
 """
@@ -66,8 +66,8 @@ RISK_PROFILES: dict[str, AccountRiskProfile] = {
     "B": AccountRiskProfile(
         account_id="B",
         daily_loss_limit=1.0,
-        max_risk_per_trade_pct=0.035,
-        max_risk_per_trade_usd=0.35,
+        max_risk_per_trade_pct=0.015,
+        max_risk_per_trade_usd=0.30,
         min_viable_risk_usd=0.10,
         max_leverage=5.0,
         max_open_trades=3,

@@ -278,7 +278,12 @@ def dispatch_pending_notifications_detached(
         dispatched = 0
         with get_connection(db_path, ensure_wal=False) as rconn:
             cur = rconn.execute("SELECT value FROM settings WHERE key = 'last_pushed_notification_id' LIMIT 1;").fetchone()
-            last_id = int(cur["value"]) if cur is not None else 0
+            if cur is None:
+                _mx = int(rconn.execute("SELECT COALESCE(MAX(id), 0) FROM notifications;").fetchone()[0])
+                with transaction(db_path) as _w:
+                    _w.execute("INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES ('last_pushed_notification_id', ?, ?);", (str(_mx), utc_now_iso()))
+                return 0
+            last_id = int(cur["value"])
             pending = rconn.execute(
                 "SELECT id, account_id, audience, ntype, title, body, sentiment FROM notifications WHERE id > ? ORDER BY id ASC LIMIT 20;",
                 (last_id,),

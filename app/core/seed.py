@@ -100,7 +100,7 @@ def seed_defaults(
 
     accounts_seed = (
         ("A", "Account A (AI Training Lab)", 1000.0, 1000.0, 1000.0, 30.0, 0.0, 6, 0, None, trading_day, 0, now),
-        ("B", "Account B (Personal Follow)", 10.0, 10.0, 10.0, 1.0, 0.0, 3, 0, None, trading_day, 0, now),
+        ("B", "Account B (Personal Follow)", 20.0, 20.0, 20.0, 1.0, 0.0, 3, 0, None, trading_day, 0, now),
     )
 
     with transaction(target_db) as conn:

@@ -449,6 +449,7 @@ def evaluate_shadow_promotions(
     min_profit_factor: float = DEFAULT_MIN_PROFIT_FACTOR,
     max_drawdown_pct: float = DEFAULT_MAX_DRAWDOWN_PCT,
     now_dt: datetime | None = None,
+    auto_promote: bool = True,
 ) -> dict[str, list[dict[str, Any]]]:
     """Promote winning TESTING strategies to Account A; archive failing ones with lessons."""
     now_iso = (datetime.now(timezone.utc) if now_dt is None else now_dt).isoformat(timespec="seconds")
@@ -475,6 +476,27 @@ def evaluate_shadow_promotions(
         dd = float(metrics["max_drawdown_pct"])
 
         if net_roi > 0.0 and pf >= min_profit_factor and dd <= max_drawdown_pct:
+            if not auto_promote:
+                _rt = f"Ready for Owner review: {name}"
+                _seen = conn.execute(
+                    "SELECT 1 FROM research_notes WHERE source = 'shadow_ready' AND title = ? LIMIT 1;",
+                    (_rt,),
+                ).fetchone()
+                if _seen is None:
+                    conn.execute(
+                        """
+                        INSERT INTO research_notes (source, title, summary, lesson, created_at)
+                        VALUES ('shadow_ready', ?, ?, ?, ?);
+                        """,
+                        (
+                            _rt,
+                            f"trades={closed_cnt}, roi={net_roi:.2f}%, pf={pf:.2f}, max_dd={dd:.2f}%",
+                            "Passed Shadow Arena gate; waiting for manual Owner approval (auto-promote disabled).",
+                            now_iso,
+                        ),
+                    )
+                still_testing.append({"id": sid, "name": name, "ready_for_owner": True, **metrics})
+                continue
             conn.execute(
                 "UPDATE shadow_strategies SET status = 'PROMOTED', evaluated_at = ? WHERE id = ?;",
                 (now_iso, sid),

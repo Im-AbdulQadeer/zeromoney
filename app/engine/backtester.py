@@ -139,6 +139,10 @@ def _simulate_series(
     maker_entry: bool,
     min_entry_bar: int = 0,
     max_hold_bars: int = 24,
+    gap_stops: bool = False,
+    soft_locks: bool = False,
+    locked_hold_bars: int | None = None,
+    signal_only: bool = False,
 ) -> list[dict[str, Any]]:
     if len(candles) < 70:
         return []
@@ -160,7 +164,8 @@ def _simulate_series(
 
     sl_m = max(1.5, float(params.get("atr_sl_mult", 2.0)))
     tp1_rr = max(1.5, float(params.get("tp1_rr", 1.5)))
-    tp2_rr = max(2.2, min(float(params.get("tp2_rr", 2.6)), 4.0))
+    tp2_rr = max(2.2, min(float(params.get("tp2_rr", 2.6)), 6.5))
+    tp1_rr = min(tp1_rr, tp2_rr - 0.5)
     partial_pct = float(params.get("partial_close_pct", 0.5))
     adx_min = float(params.get("adx_min", 18.0))
     adx_max = float(params.get("adx_max", 24.0))
@@ -235,12 +240,17 @@ def _simulate_series(
         sdist = sl_m * av
         if nxt_op <= 0.0 or not (_MIN_SD <= sdist / nxt_op <= _MAX_SD):
             i += 1; continue
+        if signal_only:
+            trades.append({"signal_index": i, "side": side, "stop_dist": sdist})
+            i += 1; continue
         res = simulate_single_trade(
             candles, i + 1, side=side, stop_dist=sdist, tp1_rr=tp1_rr, tp2_rr=tp2_rr,
             partial_close_pct=partial_pct, atr_series=atr_a, max_hold_bars=max_hold_bars, maker_entry=maker_entry,
+            gap_stops=gap_stops, soft_locks=soft_locks, locked_hold_bars=locked_hold_bars,
         )
         if res is None:
             i += 1; continue
+        res = dict(res); res["signal_index"] = i; res["stop_dist"] = sdist
         trades.append(_apply_funding_to_trade(res, candles, funding_rows))
         i = int(res["exit_index"]) + 1
     return trades
@@ -259,6 +269,7 @@ def run_walk_forward_backtest(
     min_oos_pf: float = 1.20,
     max_oos_dd_pct: float = 15.0,
     max_hold_hours: int | None = None,
+    live_parity: bool = False,
 ) -> dict[str, Any]:
     """Zero-leakage 70/30 Train/OOS walk-forward with full EMA200 warm-up."""
     cfg = dict(params or {"base_strategy": strategy_name})
@@ -273,9 +284,10 @@ def run_walk_forward_backtest(
     oos_bars = candles[oos_start:]
     oos_min_entry = split_idx - oos_start
 
-    t_train = _simulate_series(train_bars, family=family, params=cfg, funding_rows=fr, maker_entry=False, max_hold_bars=hold)
-    t_oos_taker = _simulate_series(oos_bars, family=family, params=cfg, funding_rows=fr, maker_entry=False, min_entry_bar=oos_min_entry, max_hold_bars=hold)
-    t_oos_maker = _simulate_series(oos_bars, family=family, params=cfg, funding_rows=fr, maker_entry=True, min_entry_bar=oos_min_entry, max_hold_bars=hold)
+    _par: dict[str, Any] = {"gap_stops": True, "soft_locks": interval != "1d", "locked_hold_bars": (12 if interval == "4h" else None)} if live_parity else {}
+    t_train = _simulate_series(train_bars, family=family, params=cfg, funding_rows=fr, maker_entry=False, max_hold_bars=hold, **_par)
+    t_oos_taker = _simulate_series(oos_bars, family=family, params=cfg, funding_rows=fr, maker_entry=False, min_entry_bar=oos_min_entry, max_hold_bars=hold, **_par)
+    t_oos_maker = _simulate_series(oos_bars, family=family, params=cfg, funding_rows=fr, maker_entry=True, min_entry_bar=oos_min_entry, max_hold_bars=hold, **_par)
 
     train_s = evaluate_replay_stats(t_train, min_trades=min_oos_trades, min_profit_factor=min_oos_pf, max_drawdown_pct=max_oos_dd_pct, strict_min_samples=False)
     taker_o = evaluate_replay_stats(t_oos_taker, min_trades=min_oos_trades, min_profit_factor=min_oos_pf, max_drawdown_pct=max_oos_dd_pct, strict_min_samples=True)
@@ -324,6 +336,7 @@ def save_backtest_run(conn: sqlite3.Connection, result: dict[str, Any], *, promo
 async def run_batch_backtest(
     symbols: list[str], *, interval: str = "1h", days: int = 90,
     discover: bool = False, promote_shadow: bool = False, db_path: Any = None, max_hold_hours: int | None = None,
+    live_parity: bool = False,
 ) -> list[dict[str, Any]]:
     target_db = db_path if db_path is not None else get_settings().db_file
     fams = (WF_FAMILIES + DISCOVERY_FAMILIES) if discover else WF_FAMILIES
@@ -337,7 +350,7 @@ async def run_batch_backtest(
         if len(candles) < 220:
             continue
         for sname, _lbl, sparams in fams:
-            res = run_walk_forward_backtest(sym_u, candles, strategy_name=sname, params=sparams, funding_rows=funding, interval=interval, max_hold_hours=max_hold_hours)
+            res = run_walk_forward_backtest(sym_u, candles, strategy_name=sname, params=sparams, funding_rows=funding, interval=interval, max_hold_hours=max_hold_hours, live_parity=live_parity)
             with transaction(target_db) as conn:
                 save_backtest_run(conn, res, promote_shadow=promote_shadow)
             results.append(res)
@@ -348,14 +361,15 @@ async def run_batch_backtest(
 def main() -> int:
     ap = argparse.ArgumentParser(description="Walk-Forward Historical Backtester & Discovery Lab")
     ap.add_argument("--symbols", default="BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,DOGEUSDT")
-    ap.add_argument("--interval", default="1h", choices=["1h", "4h"])
+    ap.add_argument("--interval", default="1h", choices=["1h", "4h", "1d"])
+    ap.add_argument("--live-parity", action="store_true")
     ap.add_argument("--days", type=int, default=180)
     ap.add_argument("--discover", action="store_true")
     ap.add_argument("--promote", action="store_true")
     ap.add_argument("--max-hold-hours", type=int, default=0)
     args = ap.parse_args()
     syms = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
-    res = asyncio.run(run_batch_backtest(syms, interval=args.interval, days=args.days, discover=args.discover, promote_shadow=args.promote, max_hold_hours=(args.max_hold_hours or None)))
+    res = asyncio.run(run_batch_backtest(syms, interval=args.interval, days=args.days, discover=args.discover, promote_shadow=args.promote, max_hold_hours=(args.max_hold_hours or None), live_parity=args.live_parity))
     ranked = sorted(res, key=lambda r: (r["passed"], (r["maker_oos"] if r["best_mode"] == "MAKER" else r["taker_oos"])["net_pnl"]), reverse=True)
     print(f"=== TOP {min(15, len(ranked))} ({args.interval}, {args.days}d, discover={args.discover}) ===")
     for r in ranked[:15]:

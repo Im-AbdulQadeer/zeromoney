@@ -343,6 +343,7 @@ def run_trade_management_step(
     *,
     atr_map: dict[str, float] | None = None,
     funding_map: dict[str, float] | None = None,
+    funding_interval_map: dict[str, int] | None = None,
     exit_signals: dict[str, str] | None = None,
     record_snapshot: bool = False,
     now_dt: datetime | None = None,
@@ -354,6 +355,7 @@ def run_trade_management_step(
         live_prices,
         atr_map=atr_map,
         funding_map=funding_map,
+        funding_interval_map=funding_interval_map,
         exit_signals=exit_signals,
         record_snapshot=record_snapshot,
         now_dt=now_dt,
@@ -477,7 +479,7 @@ def process_signal_pipeline(
     _coin_row = conn.execute("SELECT min_notional FROM coins WHERE symbol = ? LIMIT 1;", (symbol,)).fetchone()
     _mn = float(_coin_row["min_notional"]) if (_coin_row is not None and _coin_row["min_notional"] is not None) else 999.0
     _b_1h_ultra = ("@1h" in sname.lower() and bool((sparams or {}).get("b_fast")))
-    _b_365_fast = (("365d" in sname.lower() or sname.lower().startswith("wf_")) and em == "MAKER" and _mn <= 6.0 and ((_is4h and int(sig.get("score") or 0) >= 70) or (_b_1h_ultra and int(sig.get("score") or 0) >= 72)))
+    _b_365_fast = False  # v2-step44: require real Account A Vault proof + strict TM on Account B
     if sig["tier"] != "STRONG" and not _b_365_fast:
         outcomes["B"] = {"opened": False, "reason": "b_min_notional_too_high" if (_is4h and em == "MAKER" and _mn > 6.0) else "tier_practice_skipped"}
     else:
@@ -518,17 +520,21 @@ def process_signal_pipeline(
 
 
 REENTRY_BLOCK_HOURS: dict[str, int] = {"1d": 24, "4h": 4, "1h": 1}
+_REENTRY_BAR_SECONDS: dict[str, int] = {h: v * 3600 for h, v in (("1d", 24), ("4h", 4), ("1h", 1))}
 
 
 def recently_closed_same_setup(
     conn: sqlite3.Connection, account_id: str, symbol: str, side: str,
     strategy_name: str, timeframe: str, now: datetime,
 ) -> bool:
-    """Block re-opening the exact same closed setup inside the same signal bar."""
-    hrs = REENTRY_BLOCK_HOURS.get(str(timeframe or "").lower())
-    if hrs is None:
+    """Bar-aligned UTC re-entry guard (blocks re-entry inside same signal bar only)."""
+    bar_s = _REENTRY_BAR_SECONDS.get(str(timeframe or "").lower())
+    if bar_s is None:
         return False
-    cut = (now - timedelta(hours=hrs)).isoformat(timespec="seconds")
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    epoch = int(now.timestamp())
+    cut = datetime.fromtimestamp(epoch - (epoch % bar_s), timezone.utc).isoformat(timespec="seconds")
     return conn.execute(
         "SELECT 1 FROM trades WHERE account_id = ? AND symbol = ? AND side = ? AND strategy_name = ? "
         "AND status = 'CLOSED' AND closed_at >= ? LIMIT 1;",

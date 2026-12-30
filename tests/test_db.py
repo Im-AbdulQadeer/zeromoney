@@ -150,9 +150,9 @@ def test_seed_defaults_idempotent_and_exact_limits(tmp_path: Path) -> None:
         assert acc_a["cash"] == 987.5
         assert acc_a["equity"] == 990.0
 
-        assert acc_b["start_balance"] == 10.0
-        assert acc_b["cash"] == 10.0
-        assert acc_b["equity"] == 10.0
+        assert acc_b["start_balance"] == 20.0
+        assert acc_b["cash"] == 20.0
+        assert acc_b["equity"] == 20.0
         assert acc_b["daily_loss_limit"] == 1.0
         assert acc_b["max_open_trades"] == 3
 
@@ -277,7 +277,7 @@ def test_strict_account_isolation_and_rollback(tmp_path: Path) -> None:
         assert trades_a[0]["symbol"] == "SOLUSDT"
         assert trades_b == []
         assert signals_b == []
-        assert cash_b == 10.0
+        assert cash_b == 20.0
 
     with pytest.raises(RuntimeError):
         with transaction(db_file) as conn:
@@ -286,7 +286,7 @@ def test_strict_account_isolation_and_rollback(tmp_path: Path) -> None:
 
     with get_connection(db_file) as conn:
         cash_b_after = conn.execute("SELECT cash FROM accounts WHERE id='B';").fetchone()["cash"]
-        assert cash_b_after == 10.0
+        assert cash_b_after == 20.0
 
 
 def test_foreign_key_cascade_on_sessions(tmp_path: Path) -> None:

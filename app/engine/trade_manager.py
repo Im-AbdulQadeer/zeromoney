@@ -8,6 +8,7 @@ Accounting invariant (exact penny reconciliation):
 
 from __future__ import annotations
 
+import json
 import math
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -42,6 +43,27 @@ def trade_timeframe(strategy_name: str | None, timeframe: str | None = None) -> 
     if "@4h" in sn or "_4h_" in sn:
         return "4h"
     return "15m"
+
+
+def load_partial_pct_map(conn: sqlite3.Connection, strategy_names: list[str]) -> dict[str, float]:
+    names = sorted({str(n) for n in strategy_names if n})
+    if not names:
+        return {}
+    try:
+        rows = conn.execute(
+            f"SELECT name, params_json FROM shadow_strategies WHERE name IN ({','.join('?' for _ in names)});", names
+        ).fetchall()
+    except sqlite3.Error:
+        return {}
+    out: dict[str, float] = {}
+    for r in rows:
+        try:
+            p = json.loads(r["params_json"] or "{}")
+            if isinstance(p, dict) and p.get("partial_close_pct") is not None:
+                out[str(r["name"])] = max(0.0, min(0.9, float(p["partial_close_pct"])))
+        except (TypeError, ValueError):
+            continue
+    return out
 
 
 def _fill_entry(raw_price: float, side: str) -> float:
@@ -333,6 +355,7 @@ def _settle_funding_for_trade(
     *,
     mark_price: float,
     funding_rate: float,
+    interval_hours: int = 8,
     now: datetime,
     now_iso: str,
 ) -> tuple[sqlite3.Row, dict[str, Any] | None]:
@@ -343,7 +366,7 @@ def _settle_funding_for_trade(
     ref_dt = _parse_iso(trade["last_funding_at"] if "last_funding_at" in keys else None) or _parse_iso(trade["opened_at"])
     if ref_dt is None:
         return trade, None
-    periods, last_slot = count_crossed_funding_windows(ref_dt, now)
+    periods, last_slot = count_crossed_funding_windows(ref_dt, now, interval_hours=interval_hours)
     rem_qty = float(trade["remaining_qty"])
     if periods <= 0 or last_slot is None or rem_qty <= 0.0:
         return trade, None
@@ -428,6 +451,7 @@ def manage_open_trades(
     *,
     atr_map: dict[str, float] | None = None,
     funding_map: dict[str, float] | None = None,
+    funding_interval_map: dict[str, int] | None = None,
     exit_signals: dict[str, str] | None = None,
     partial_close_pct: float = DEFAULT_PARTIAL_CLOSE_PCT,
     trail_atr_mult: float = DEFAULT_TRAIL_ATR_MULT,
@@ -442,6 +466,7 @@ def manage_open_trades(
     partial_pct = max(0.1, min(0.9, float(partial_close_pct)))
     atrs = atr_map or {}
     fundings = funding_map or {}
+    f_intervals = funding_interval_map or {}
     active_exits = exit_signals or {}
 
     rows = conn.execute(
@@ -454,6 +479,7 @@ def manage_open_trades(
     ).fetchall()
 
     events: list[dict[str, Any]] = []
+    _pmap = load_partial_pct_map(conn, [str(r["strategy_name"] or "") for r in rows])
 
     for trade in rows:
         sym = str(trade["symbol"])
@@ -461,7 +487,7 @@ def manage_open_trades(
         if price is None or not (math.isfinite(price) and price > 0.0):
             continue
         if sym in fundings:
-            trade, f_ev = _settle_funding_for_trade(conn, trade, mark_price=float(price), funding_rate=float(fundings[sym]), now=now, now_iso=now_iso)
+            trade, f_ev = _settle_funding_for_trade(conn, trade, mark_price=float(price), funding_rate=float(fundings[sym]), interval_hours=int(f_intervals.get(sym, 8)), now=now, now_iso=now_iso)
             if f_ev is not None:
                 events.append(f_ev)
 
@@ -492,11 +518,12 @@ def manage_open_trades(
         # 2) TP1 PROFIT LOCK (partial close + move SL to fee-covered Break-Even)
         _tf_row = trade["timeframe"] if "timeframe" in trade.keys() else None
         _tf_t = trade_timeframe(trade["strategy_name"], _tf_row)
-        _skip_partial = (_tf_t == "1d")
+        _pp = _pmap.get(str(trade["strategy_name"] or ""), partial_pct)
+        _skip_partial = (_tf_t == "1d") or _pp <= 0.0
         if not profit_locked and not _skip_partial and tp1 is not None:
             tp1_hit = (price >= tp1) if side == "LONG" else (price <= tp1)
             if tp1_hit:
-                close_qty = rem_qty * partial_pct
+                close_qty = rem_qty * max(0.1, min(0.9, _pp))
                 new_rem = max(0.0, min(float(trade["qty"]), rem_qty - close_qty))
                 exit_fill = _fill_exit(tp1, side)
                 exit_fee = close_qty * exit_fill * TAKER_FEE_PCT

@@ -14,6 +14,7 @@ from app.core.database import utc_now_iso
 from app.engine.indicators import candle_metrics, drop_unclosed_candles, ema
 
 PREMIUM_INDEX_URL = "https://fapi.binance.com/fapi/v1/premiumIndex"
+FUNDING_INFO_URL = "https://fapi.binance.com/fapi/v1/fundingInfo"
 OI_HIST_URL = "https://fapi.binance.com/futures/data/openInterestHist"
 TOP_LS_URL = "https://fapi.binance.com/futures/data/topLongShortPositionRatio"
 GLOBAL_LS_URL = "https://fapi.binance.com/futures/data/globalLongShortAccountRatio"
@@ -53,19 +54,20 @@ def _pct_change(old: float | None, new: float | None) -> float | None:
 
 
 def count_crossed_funding_windows(
-    start_dt: datetime, end_dt: datetime, *, max_periods: int = 30
+    start_dt: datetime, end_dt: datetime, *, interval_hours: int = 8, max_periods: int = 200
 ) -> tuple[int, datetime | None]:
-    """Count Binance 8h UTC funding times (00:00, 08:00, 16:00) in (start_dt, end_dt]."""
+    """Count Binance UTC funding times (1h / 4h / 8h per coin) in (start_dt, end_dt]."""
     s = (start_dt if start_dt.tzinfo else start_dt.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
     e = (end_dt if end_dt.tzinfo else end_dt.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
     if e <= s:
         return 0, None
-    cur = s.replace(hour=(s.hour // 8) * 8, minute=0, second=0, microsecond=0) + timedelta(hours=8)
+    ih = max(1, min(int(interval_hours), 24))
+    cur = s.replace(hour=(s.hour // ih) * ih, minute=0, second=0, microsecond=0) + timedelta(hours=ih)
     count, last_slot = 0, None
     while cur <= e and count < max_periods:
         count += 1
         last_slot = cur
-        cur += timedelta(hours=8)
+        cur += timedelta(hours=ih)
     return count, last_slot
 
 
@@ -234,6 +236,7 @@ class MarketIntelService:
         self._transport = transport
         self._premium: dict[str, dict[str, float]] = {}
         self._funding: dict[str, float] = {}
+        self._funding_intervals: dict[str, int] = {}
         self._last_global = 0.0
         self._fg: int | None = None
         self._last_fg = 0.0
@@ -246,6 +249,9 @@ class MarketIntelService:
 
     def get_funding_map(self) -> dict[str, float]:
         return dict(self._funding)
+
+    def get_funding_interval_map(self) -> dict[str, int]:
+        return dict(self._funding_intervals)
 
     def get_btc_gate(self) -> dict[str, Any]:
         return dict(self._btc_gate)
@@ -286,6 +292,22 @@ class MarketIntelService:
                             np_map[sym] = {"funding_rate": fr or 0.0, "mark_price": mp or 0.0, "index_price": ip or 0.0}
                         self._funding, self._premium, self._last_global = nf, np_map, now_m
                         self._last_refresh_at = utc_now_iso()
+                        try:
+                            fi_r = await client.get(FUNDING_INFO_URL)
+                            if fi_r.status_code == 200 and isinstance(fi_r.json(), list):
+                                nfi = {}
+                                for it in fi_r.json():
+                                    if not isinstance(it, dict): continue
+                                    sym = str(it.get("symbol", "")).upper().strip()
+                                    ih = it.get("fundingIntervalHours")
+                                    if sym.endswith("USDT") and ih is not None:
+                                        try:
+                                            ih_i = int(ih)
+                                            if 1 <= ih_i <= 24: nfi[sym] = ih_i
+                                        except (TypeError, ValueError): pass
+                                if nfi: self._funding_intervals = nfi
+                        except (httpx.HTTPError, ValueError):
+                            pass
                 except (httpx.HTTPError, ValueError):
                     pass
             if need_f:
