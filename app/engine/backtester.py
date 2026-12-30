@@ -127,6 +127,9 @@ def _macd_hist(closes: np.ndarray) -> np.ndarray:
     return ml - sig
 
 
+from app.engine.risk_engine import MAX_STOP_DIST_PCT as _MAX_SD, MIN_STOP_DIST_PCT as _MIN_SD
+
+
 def _simulate_series(
     candles: list[dict[str, Any]],
     *,
@@ -182,6 +185,10 @@ def _simulate_series(
                         side = "LONG"
                     elif hi >= float(bb_u[i]) and cl < float(bb_u[i]) and rv >= float(params.get("rsi_high", 66.0)) and cl <= op:
                         side = "SHORT"
+            elif family == "turtle_55_daily_v1":
+                ph, pl = donchian_prior(highs[: i + 1], lows[: i + 1], period=55)
+                if ph is not None and pl is not None:
+                    side = "LONG" if cl > ph else ("SHORT" if cl < pl else None)
             elif family == "ema200_trend_pullback_v1" and e200_v is not None:
                 if dx >= adx_min:
                     if ef > es > e200_v and min(lo, float(lows[i - 1])) <= ef * 1.006 and cl >= ef and cl >= op and 42.0 <= rv <= 64.0:
@@ -226,7 +233,7 @@ def _simulate_series(
             i += 1; continue
         nxt_op = float(candles[i + 1]["open"])
         sdist = sl_m * av
-        if nxt_op <= 0.0 or not (0.004 <= sdist / nxt_op <= 0.080):
+        if nxt_op <= 0.0 or not (_MIN_SD <= sdist / nxt_op <= _MAX_SD):
             i += 1; continue
         res = simulate_single_trade(
             candles, i + 1, side=side, stop_dist=sdist, tp1_rr=tp1_rr, tp2_rr=tp2_rr,
@@ -257,7 +264,9 @@ def run_walk_forward_backtest(
     cfg = dict(params or {"base_strategy": strategy_name})
     family = str(cfg.get("base_strategy") or strategy_name)
     fr = funding_rows or []
-    hold = max(2, int(round(max_hold_hours / (4 if interval == "4h" else 1)))) if max_hold_hours else (18 if interval == "4h" else 18)
+    _bar_hours = {"4h": 4, "1d": 24}.get(interval, 1)
+    _live_hold_bars = {"4h": 9, "1d": 45}.get(interval, 18)
+    hold = max(2, int(round(max_hold_hours / _bar_hours))) if max_hold_hours else _live_hold_bars
     split_idx = int(len(candles) * max(0.5, min(0.85, train_ratio)))
     train_bars = candles[:split_idx]
     oos_start = max(0, split_idx - 205)

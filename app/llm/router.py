@@ -52,9 +52,11 @@ _KEY_TOKEN_RE = re.compile(
     r"\b(?:gsk|sk|AIza|xai|ghp|hf)_[A-Za-z0-9_\-]{12,}\b|\bsk-[A-Za-z0-9_\-]{16,}\b|\bAIza[0-9A-Za-z_\-]{20,}\b|\bAQ\.[A-Za-z0-9_\-\.]{20,}\b"
 )
 _CTRL_PATH_RE = re.compile(r"/ctrl-[A-Za-z0-9_\-]+", re.IGNORECASE)
-_KV_SECRET_RE = re.compile(
-    r"(?i)(password|passwd|secret|api_key|apikey|token|admin_slug|vapid_private)\s*[:=]\s*['\"]?[^\s,'\";]+"
-)
+_BEARER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=\-]{8,}")
+_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*")
+_PEM_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)")
+_KV_PASSWORD_RE = re.compile(r"(?i)\b([A-Za-z0-9_\-]*(?:password|passwd|passphrase|pwd|pass|authorization))\s*[:=]\s*(?:\"[^\"\n]*\"|'[^'\n]*'|[^\n,;]+)")
+_KV_SECRET_RE = re.compile(r"(?i)\b([A-Za-z0-9_\-]*(?:secret|p256dh|api[_-]?key|apikey|token|admin_slug|vapid_private|private_key|auth|cookie|session(?:id)?)(?:_key|_token|_secret)?)\s*[:=]\s*(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s,;'\"]+)")
 _LONG_HEX_RE = re.compile(r"\b[0-9a-fA-F]{32,}\b")
 _FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
 
@@ -80,9 +82,13 @@ def redact_secrets(text: str, settings: Settings | None = None) -> str:
         ):
             if val and len(val) >= 6:
                 out = out.replace(val, "[REDACTED]")
+    out = _PEM_RE.sub("[PRIVATE_KEY]", out)
+    out = _JWT_RE.sub("[JWT]", out)
+    out = _BEARER_RE.sub("Bearer [REDACTED]", out)
     out = _EMAIL_RE.sub("[EMAIL]", out)
     out = _KEY_TOKEN_RE.sub("[KEY]", out)
     out = _CTRL_PATH_RE.sub("/ctrl-[REDACTED]", out)
+    out = _KV_PASSWORD_RE.sub(lambda m: f"{m.group(1)}=[REDACTED]", out)
     out = _KV_SECRET_RE.sub(lambda m: f"{m.group(1)}=[REDACTED]", out)
     out = _LONG_HEX_RE.sub("[HEX]", out)
     return out

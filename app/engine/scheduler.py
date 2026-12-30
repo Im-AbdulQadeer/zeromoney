@@ -31,7 +31,7 @@ from app.agents.company import (
 from app.core.config import Settings, get_settings
 from app.core.database import get_connection, transaction, utc_now_iso
 from app.core.backup import create_backup
-from app.core.push import dispatch_pending_notifications
+from app.core.push import dispatch_pending_notifications_detached
 from app.engine.indicators import atr, drop_unclosed_candles
 from app.engine.intel import MarketIntelService, compute_btc_gate, save_intel_snapshot
 from app.engine.market_data import MarketDataService, read_usd_pkr_rate_from_db
@@ -49,6 +49,7 @@ from app.llm.router import FreeLLMRouter
 logger = logging.getLogger(__name__)
 
 FAST_MONITOR_SECONDS = 3.0
+MONITOR_STALE_SECONDS = 60.0
 SCAN_INTERVAL_SECONDS = 600.0        # 10 minutes
 OVERSIGHT_INTERVAL_SECONDS = 3600.0  # 1 hour
 EQUITY_SNAPSHOT_INTERVAL_SECONDS = 300.0
@@ -165,6 +166,8 @@ class AutonomousScheduler:
         self._llm = llm_router
         self._task: asyncio.Task[None] | None = None
         self._monitor_task: asyncio.Task[None] | None = None
+        self._monitor_ok_mono: float | None = None
+        self._monitor_restarts = 0
         self._scan_offset = 0
         self._last_scan_mono = 0.0
         self._last_oversight_mono = 0.0
@@ -177,21 +180,53 @@ class AutonomousScheduler:
         return self._settings_override if self._settings_override is not None else get_settings()
 
     @property
+    def monitor_age_sec(self) -> float | None:
+        if self._monitor_ok_mono is None:
+            return None
+        return round(max(0.0, time.monotonic() - self._monitor_ok_mono), 1)
+
+    @property
+    def monitor_healthy(self) -> bool:
+        mt = self._monitor_task
+        if mt is None or mt.done():
+            return False
+        age = self.monitor_age_sec
+        return age is None or age <= MONITOR_STALE_SECONDS
+
+    @property
     def is_running(self) -> bool:
-        return (self._task is not None and not self._task.done()) and (self._monitor_task is None or not self._monitor_task.done())
+        return (self._task is not None and not self._task.done()) and (self._monitor_task is None or self.monitor_healthy)
 
     def get_status(self) -> dict[str, Any]:
         return {
             "scheduler_running": self.is_running,
             "last_scan_at": self._last_scan_at,
+            "monitor_age_sec": self.monitor_age_sec,
+            "monitor_restarts": self._monitor_restarts,
             "intel": self._intel.get_status(),
         }
 
-    def start(self) -> None:
-        if self.is_running:
-            return
-        self._task = asyncio.create_task(self._main_loop(), name="autonomous-scheduler")
+    def _ensure_monitor_alive(self) -> bool:
+        mt = self._monitor_task
+        if mt is None or not mt.done():
+            return False
+        with suppress(asyncio.CancelledError, Exception):
+            exc = mt.exception()
+            if exc is not None:
+                logger.error("trade-monitor task died: %r - restarting", exc)
         self._monitor_task = asyncio.create_task(self._monitor_loop(), name="trade-monitor")
+        self._monitor_restarts += 1
+        return True
+
+    def start(self) -> None:
+        main_alive = self._task is not None and not self._task.done()
+        mon_alive = self._monitor_task is not None and not self._monitor_task.done()
+        if main_alive and mon_alive:
+            return
+        if not main_alive:
+            self._task = asyncio.create_task(self._main_loop(), name="autonomous-scheduler")
+        if not mon_alive:
+            self._monitor_task = asyncio.create_task(self._monitor_loop(), name="trade-monitor")
         logger.info("AutonomousScheduler started.")
 
     async def stop(self) -> None:
@@ -354,7 +389,10 @@ class AutonomousScheduler:
                 )
                 ev_s = manage_shadow_trades(conn, live_prices)
                 self._emit_trade_events_notifications(conn, ev_a + ev_b)
-                dispatch_pending_notifications(conn)
+            try:
+                dispatch_pending_notifications_detached(self._cfg().db_file)
+            except Exception as _pexc:
+                logger.debug("Push dispatch skipped: %s", _pexc)
             return {"A_events": len(ev_a), "B_events": len(ev_b), "shadow_events": len(ev_s)}
 
         return await asyncio.to_thread(_work)
@@ -507,16 +545,20 @@ class AutonomousScheduler:
                             ob = 1
                             _insert_notification(
                                 conn, account_id="B", audience="ALL", ntype="trade_opened",
-                                title=f"[B] STRONG Trade Opened: {sym} {sig['side']}",
+                                title=(f"[B] STRONG Trade Opened: {sym} {sig['side']}" if str(sig.get("tier", "")).upper() == "STRONG" else f"[B] Trade Opened: {sym} {sig['side']}"),
                                 body=f"Score {sig['score']} | Entry {market_price:.6g} | SL {sig['stop_loss']:.6g}",
                                 sentiment="INFO",
                             )
-                        dispatch_pending_notifications(conn)
                     for ts in testing_strats:
                         s_sig = evaluate_symbol(sym, c15, c1h, c4h, strategies=[ts], btc_gate=btc_gate, intel=intel_data, btc_candles_15m=b15, candles_1d=c1d)
                         if s_sig is not None and open_shadow_trade(conn, ts["id"], s_sig, market_price=market_price).get("opened"):
                             os_ += 1
-                    return s_cnt, oa, ob, os_
+                if s_cnt or oa or ob:
+                    try:
+                        dispatch_pending_notifications_detached(cfg.db_file)
+                    except Exception as _pexc:
+                        logger.debug("Push dispatch skipped: %s", _pexc)
+                return s_cnt, oa, ob, os_
 
             try:
                 sc, oa, ob, os_ = await asyncio.to_thread(_apply_for_symbol)
@@ -839,6 +881,7 @@ class AutonomousScheduler:
         while True:
             try:
                 await self.run_fast_monitor()
+                self._monitor_ok_mono = time.monotonic()
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -885,6 +928,7 @@ class AutonomousScheduler:
                 except Exception as exc:
                     logger.warning("5-day auto discover error: %s", exc)
 
+                self._ensure_monitor_alive()
                 await asyncio.sleep(FAST_MONITOR_SECONDS)
         except asyncio.CancelledError:
             raise

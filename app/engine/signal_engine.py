@@ -282,6 +282,7 @@ def compute_trade_levels(
     sl_mult = max(1.5, float(cfg.get("atr_sl_mult", 1.5)))
     tp1_rr = max(1.5, float(cfg.get("tp1_rr", 1.5)))
     tp2_rr = max(2.2, min(float(cfg.get("tp2_rr", 2.5)), 6.5))
+    tp1_rr = min(tp1_rr, tp2_rr - 0.5)
 
     stop_dist = sl_mult * atr_val
     stop_dist_pct = stop_dist / entry

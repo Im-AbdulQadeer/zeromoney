@@ -26,7 +26,7 @@ from app.engine.risk_engine import evaluate_order_risk
 from app.engine.shadow_engine import register_shadow_strategy
 from app.engine.signal_engine import evaluate_symbol, evaluate_symbol_with_reason, persist_signal
 from app.engine.time_machine import run_time_machine
-from app.engine.trade_manager import manage_open_trades, open_paper_trade
+from app.engine.trade_manager import manage_open_trades, open_paper_trade, trade_timeframe
 from app.llm.router import FreeLLMRouter
 
 ORG_CHART: tuple[dict[str, str], ...] = (
@@ -448,8 +448,13 @@ def process_signal_pipeline(
         "SELECT 1 FROM signals WHERE account_id = 'A' AND symbol = ? AND side = ? AND timeframe = ? AND created_at >= ? LIMIT 1;",
         (symbol, str(sig["side"]), str(sig.get("timeframe", "15m")), _recent_cut),
     ).fetchone() is not None
+    _sig_tf = trade_timeframe(sname, str((sparams or {}).get("interval") or ""))
+    _a_reentry = (not _a_open_dup) and recently_closed_same_setup(conn, "A", symbol, str(sig["side"]), sname, _sig_tf, now)
     if _a_open_dup:
         outcomes["A"] = {"opened": False, "reason": "duplicate_open_symbol"}
+        outcomes["skip_notify"] = True
+    elif _a_reentry:
+        outcomes["A"] = {"opened": False, "reason": "same_bar_reentry_blocked"}
         outcomes["skip_notify"] = True
     else:
         fin_a = evaluate_order_risk(conn, "A", sig, entry_price=market_price, vault_approved=False, exec_mode=em, fear_greed=fear_greed, now_dt=now)
@@ -493,6 +498,8 @@ def process_signal_pipeline(
                 ).fetchone() is not None
                 if _b_open_dup:
                     outcomes["B"] = {"opened": False, "reason": "duplicate_open_symbol"}
+                elif recently_closed_same_setup(conn, "B", symbol, str(sig["side"]), sname, _sig_tf, now):
+                    outcomes["B"] = {"opened": False, "reason": "same_bar_reentry_blocked"}
                 else:
                     fin_b = evaluate_order_risk(conn, "B", sig, entry_price=market_price, vault_approved=True, exec_mode=em, allow_fast_track=_b_365_fast, now_dt=now)
                     if fin_b["approved"]:
@@ -508,6 +515,25 @@ def process_signal_pipeline(
                             _record_message(conn, "CRO", "Trade Opener", "VETO", f"[B] {symbol} vetoed: {fin_b['reason']}")
                         outcomes["B"] = {"opened": False, "reason": fin_b["reason"]}
     return outcomes
+
+
+REENTRY_BLOCK_HOURS: dict[str, int] = {"1d": 24, "4h": 4, "1h": 1}
+
+
+def recently_closed_same_setup(
+    conn: sqlite3.Connection, account_id: str, symbol: str, side: str,
+    strategy_name: str, timeframe: str, now: datetime,
+) -> bool:
+    """Block re-opening the exact same closed setup inside the same signal bar."""
+    hrs = REENTRY_BLOCK_HOURS.get(str(timeframe or "").lower())
+    if hrs is None:
+        return False
+    cut = (now - timedelta(hours=hrs)).isoformat(timespec="seconds")
+    return conn.execute(
+        "SELECT 1 FROM trades WHERE account_id = ? AND symbol = ? AND side = ? AND strategy_name = ? "
+        "AND status = 'CLOSED' AND closed_at >= ? LIMIT 1;",
+        (account_id, symbol, side, strategy_name, cut),
+    ).fetchone() is not None
 
 
 def prune_old_agent_logs(conn: sqlite3.Connection, *, keep_days: int = LOG_RETENTION_DAYS) -> int:

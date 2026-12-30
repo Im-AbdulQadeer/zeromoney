@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any, Callable
 
@@ -24,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_VAPID_PEM_PATH = BASE_DIR / "data" / "vapid.pem"
 DEFAULT_VAPID_SUBJECT = "mailto:work.abdul.qadeer@gmail.com"
+PUSH_HTTP_TIMEOUT_SECONDS = 8.0
 
 DEFAULT_NOTIFY_PREFS: dict[str, bool] = {
     "enabled": True,
@@ -106,6 +108,7 @@ def _default_sender(
             vapid_private_key=str(pem_path),
             vapid_claims={"sub": subject},
             ttl=3600,
+            timeout=PUSH_HTTP_TIMEOUT_SECONDS,
         )
         return int(getattr(resp, "status_code", 201))
     except WebPushException as exc:
@@ -129,6 +132,7 @@ def send_push_to_audience(
     pem_path: Path | None = None,
     subject: str | None = None,
     sender_fn: Callable[[dict[str, Any], str, Path, str], int] | None = None,
+    prune_ids: list[int] | None = None,
 ) -> dict[str, int]:
     """Push one alert strictly to allowed role subscribers; prune 404/410 dead endpoints."""
     aud = audience.upper().strip()
@@ -189,7 +193,10 @@ def send_push_to_audience(
         if 200 <= status < 300:
             sent += 1
         elif status in {404, 410}:
-            conn.execute("DELETE FROM push_subscriptions WHERE id = ?;", (int(r["id"]),))
+            if prune_ids is not None:
+                prune_ids.append(int(r["id"]))
+            else:
+                conn.execute("DELETE FROM push_subscriptions WHERE id = ?;", (int(r["id"]),))
             pruned += 1
         else:
             failed += 1
@@ -250,3 +257,52 @@ def dispatch_pending_notifications(
         (str(max_id), utc_now_iso()),
     )
     return dispatched
+
+
+_DETACHED_DISPATCH_LOCK = threading.Lock()
+
+
+def dispatch_pending_notifications_detached(
+    db_path: Path,
+    *,
+    pem_path: Path | None = None,
+    sender_fn: Callable[[dict[str, Any], str, Path, str], int] | None = None,
+) -> int:
+    """Dispatch pending pushes WITHOUT holding the SQLite write lock during network I/O."""
+    from app.core.database import get_connection, transaction, utc_now_iso
+
+    if not _DETACHED_DISPATCH_LOCK.acquire(blocking=False):
+        return 0
+    try:
+        prune: list[int] = []
+        dispatched = 0
+        with get_connection(db_path, ensure_wal=False) as rconn:
+            cur = rconn.execute("SELECT value FROM settings WHERE key = 'last_pushed_notification_id' LIMIT 1;").fetchone()
+            last_id = int(cur["value"]) if cur is not None else 0
+            pending = rconn.execute(
+                "SELECT id, account_id, audience, ntype, title, body, sentiment FROM notifications WHERE id > ? ORDER BY id ASC LIMIT 20;",
+                (last_id,),
+            ).fetchall()
+            if not pending:
+                return 0
+            max_id = last_id
+            for r in pending:
+                max_id = max(max_id, int(r["id"]))
+                res = send_push_to_audience(
+                    rconn, audience=str(r["audience"]), ntype=str(r["ntype"]),
+                    title=str(r["title"]), body=str(r["body"]),
+                    sentiment=str(r["sentiment"] or "INFO"), account_id=r["account_id"],
+                    pem_path=pem_path, sender_fn=sender_fn, prune_ids=prune,
+                )
+                dispatched += res["sent"]
+        with transaction(db_path) as wconn:
+            for sid in prune:
+                wconn.execute("DELETE FROM push_subscriptions WHERE id = ?;", (sid,))
+            wconn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('last_pushed_notification_id', ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;",
+                (str(max_id), utc_now_iso()),
+            )
+        return dispatched
+    finally:
+        _DETACHED_DISPATCH_LOCK.release()

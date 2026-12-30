@@ -17,6 +17,7 @@ from app.engine.reports import pkt_day_bounds_utc_iso
 router = APIRouter(tags=["public-views"])
 
 ASSUMED_DISPLAY_LEVERAGE = 5.0
+DISPLAY_MAINT_MARGIN_PCT = 0.02
 MAX_HOLD_HOURS = 36
 
 
@@ -53,15 +54,14 @@ def _unrealized(side: str, entry: float, live_px: float, rem_qty: float) -> floa
     return (live_px - entry) * rem_qty if side == "LONG" else (entry - live_px) * rem_qty
 
 
-def _expected_close_iso(opened_at: str, strategy_name: str = "") -> str | None:
+def _expected_close_iso(opened_at: str, strategy_name: str = "", timeframe: str | None = None, profit_locked: bool = False) -> str | None:
     try:
         dt = datetime.fromisoformat(opened_at)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
-        sn = (strategy_name or "").lower()
-        from app.engine.trade_manager import trade_timeframe as _ttf
-        _tf = _ttf(sn)
-        hrs = 1080 if _tf == "1d" else (36 if _tf == "4h" else 18)
+        from app.engine.trade_manager import MAX_LOCKED_RUNNER_HOURS, trade_timeframe as _ttf
+        _tf = _ttf((strategy_name or "").lower(), timeframe)
+        hrs = 1080 if _tf == "1d" else ((48 if profit_locked else 36) if _tf == "4h" else (MAX_LOCKED_RUNNER_HOURS if profit_locked else 18))
         return (dt + timedelta(hours=hrs)).isoformat(timespec="seconds")
     except ValueError:
         return None
@@ -93,7 +93,8 @@ def _serialize_public_trade(row: Any, pkr_rate: float, live_prices: dict[str, fl
         total_pnl = realized + unreal
         notional = rem_qty * entry
         margin = notional / ASSUMED_DISPLAY_LEVERAGE
-        liq_px = entry * (1.0 - 0.18) if side == "LONG" else entry * (1.0 + 0.18)
+        _liq_dist = max(0.01, (1.0 / ASSUMED_DISPLAY_LEVERAGE) - DISPLAY_MAINT_MARGIN_PCT)
+        liq_px = entry * (1.0 - _liq_dist) if side == "LONG" else entry * (1.0 + _liq_dist)
     else:
         live_px = float(row["exit_price"]) if row["exit_price"] is not None else entry
         unreal = 0.0
@@ -125,10 +126,10 @@ def _serialize_public_trade(row: Any, pkr_rate: float, live_prices: dict[str, fl
         "total_pnl": round(total_pnl, 4),
         "realized_pnl_pkr": round(total_pnl * pkr_rate, 2),
         "fees_paid": round(float(row["fees_paid"]), 4),
-        "profit_locked": bool(int(row["profit_locked"])),
+        "profit_locked": bool(int(row["profit_locked"])) if is_owner else False,
         "exit_reason": (row["exit_reason"] if (is_owner or not row["exit_reason"]) else __import__("app.engine.reports", fromlist=["public_exit_label"]).public_exit_label(str(row["exit_reason"]), float(total_pnl))[0]),
         "score": int(sig_score) if sig_score is not None else None,
-        "expected_close_at": _expected_close_iso(str(row["opened_at"]), str(row["strategy_name"]) if "strategy_name" in row.keys() and row["strategy_name"] else "") if status in {"OPEN", "PARTIAL"} else None,
+        "expected_close_at": (_expected_close_iso(str(row["opened_at"]), str(row["strategy_name"]) if "strategy_name" in row.keys() and row["strategy_name"] else "", row["trade_timeframe"] if "trade_timeframe" in row.keys() else None, bool(int(row["profit_locked"]))) if (is_owner and status in {"OPEN", "PARTIAL"}) else None),
         "opened_at": str(row["opened_at"]),
         "closed_at": row["closed_at"],
     }
@@ -334,7 +335,7 @@ def list_public_trades(
                 f"""
                 SELECT t.id, t.account_id, t.symbol, t.side, t.status, t.qty, t.remaining_qty,
                        t.entry_price, t.stop_loss, t.tp1, t.tp2, t.exit_price, t.realized_pnl,
-                       t.fees_paid, t.profit_locked, t.exit_reason, t.opened_at, t.closed_at, t.strategy_name,
+                       t.fees_paid, t.profit_locked, t.exit_reason, t.opened_at, t.closed_at, t.strategy_name, t.timeframe AS trade_timeframe,
                        s.score AS sig_score
                 FROM trades t
                 LEFT JOIN signals s ON s.id = t.signal_id
@@ -542,7 +543,7 @@ async def get_public_coin_detail(
                 """
                 SELECT t.id, t.account_id, t.symbol, t.side, t.status, t.qty, t.remaining_qty,
                        t.entry_price, t.stop_loss, t.tp1, t.tp2, t.exit_price, t.realized_pnl,
-                       t.fees_paid, t.profit_locked, t.exit_reason, t.opened_at, t.closed_at, t.strategy_name,
+                       t.fees_paid, t.profit_locked, t.exit_reason, t.opened_at, t.closed_at, t.strategy_name, t.timeframe AS trade_timeframe,
                        s.score AS sig_score
                 FROM trades t
                 LEFT JOIN signals s ON s.id = t.signal_id
@@ -558,7 +559,7 @@ async def get_public_coin_detail(
                 """
                 SELECT t.id, t.account_id, t.symbol, t.side, t.status, t.qty, t.remaining_qty,
                        t.entry_price, t.stop_loss, t.tp1, t.tp2, t.exit_price, t.realized_pnl,
-                       t.fees_paid, t.profit_locked, t.exit_reason, t.opened_at, t.closed_at, t.strategy_name,
+                       t.fees_paid, t.profit_locked, t.exit_reason, t.opened_at, t.closed_at, t.strategy_name, t.timeframe AS trade_timeframe,
                        s.score AS sig_score
                 FROM trades t
                 LEFT JOIN signals s ON s.id = t.signal_id

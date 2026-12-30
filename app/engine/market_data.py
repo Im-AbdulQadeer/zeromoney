@@ -119,6 +119,7 @@ PERIODIC_REFRESH_INTERVAL_SECONDS = 6 * 3600.0
 WS_BACKOFF_INITIAL_SECONDS = 2.0
 WS_BACKOFF_MAX_SECONDS = 60.0
 WS_MAX_MESSAGE_BYTES = 2 * 1024 * 1024
+WS_RECV_TIMEOUT_SECONDS = 30.0
 HTTP_TIMEOUT_SECONDS = 15.0
 
 
@@ -471,6 +472,8 @@ class MarketDataService:
         self._ws_connected = False
         self._last_tick_mono: float | None = None
         self._last_sync_at: str | None = None
+        self._rest_ban_until_mono: float = 0.0
+        self._empty_retry_count: int = 0
         self._usd_pkr_rate: float = self._cfg().default_usd_pkr_rate
         self.klines_cache = KlinesCache(max_entries=KLINE_CACHE_MAX_ENTRIES)
 
@@ -486,6 +489,22 @@ class MarketDataService:
             )
         return self._http_client
 
+    def _note_rate_limit(self, exc: httpx.HTTPStatusError) -> bool:
+        code = exc.response.status_code
+        if code not in (418, 429):
+            return False
+        try:
+            retry_after = float(exc.response.headers.get("Retry-After", ""))
+        except (TypeError, ValueError):
+            retry_after = 300.0 if code == 418 else 30.0
+        retry_after = max(1.0, min(retry_after, 3600.0))
+        self._rest_ban_until_mono = max(self._rest_ban_until_mono, time.monotonic() + retry_after)
+        logger.warning("Binance REST %s: backing off %.0fs.", code, retry_after)
+        return True
+
+    def rest_backoff_remaining(self) -> float:
+        return max(0.0, self._rest_ban_until_mono - time.monotonic())
+
     async def _fetch_json_with_retry(
         self,
         url: str,
@@ -493,6 +512,9 @@ class MarketDataService:
         params: dict[str, Any] | None = None,
         attempts: int = 3,
     ) -> Any:
+        remaining = self.rest_backoff_remaining()
+        if remaining > 0.0:
+            raise RuntimeError(f"REST back-off active for {remaining:.0f}s (418/429)")
         client = self._ensure_http_client()
         last_exc: Exception | None = None
         for attempt in range(attempts):
@@ -500,6 +522,12 @@ class MarketDataService:
                 resp = await client.get(url, params=params)
                 resp.raise_for_status()
                 return resp.json()
+            except httpx.HTTPStatusError as exc:
+                last_exc = exc
+                if self._note_rate_limit(exc):
+                    raise
+                if attempt + 1 < attempts:
+                    await asyncio.sleep(float(attempt + 1))
             except (httpx.HTTPError, ValueError) as exc:
                 last_exc = exc
                 if attempt + 1 < attempts:
@@ -751,11 +779,20 @@ class MarketDataService:
             except Exception as exc:
                 logger.warning("Batched coin DB flush failed: %s", exc)
 
+    def _next_refresh_delay(self) -> float:
+        with self._state_lock:
+            empty = not self._coins
+        if not empty:
+            return PERIODIC_REFRESH_INTERVAL_SECONDS
+        self._empty_retry_count += 1
+        return min(300.0, 30.0 * (2 ** min(self._empty_retry_count - 1, 4)))
+
     async def _periodic_refresh_loop(self) -> None:
         while True:
-            await asyncio.sleep(PERIODIC_REFRESH_INTERVAL_SECONDS)
+            await asyncio.sleep(self._next_refresh_delay())
             try:
                 await self.sync_exchange_info()
+                self._empty_retry_count = 0
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -786,7 +823,7 @@ class MarketDataService:
                     logger.info("Connected to Binance combined !miniTicker@arr stream.")
 
                     while True:
-                        raw_msg = await asyncio.wait_for(ws.recv(), timeout=30.0)
+                        raw_msg = await asyncio.wait_for(ws.recv(), timeout=WS_RECV_TIMEOUT_SECONDS)
                         with self._state_lock:
                             known = frozenset(self._coins.keys()) if self._coins else None
                         updates = parse_mini_ticker_batch(raw_msg, known_symbols=known)
@@ -881,12 +918,16 @@ class MarketDataService:
     async def refresh_open_prices_rest(self, symbols: list[str]) -> dict[str, float]:
         """Lightweight REST fallback when WS ticks are stale."""
         want = {s.upper().strip() for s in symbols if s}
-        if not want:
+        if not want or self.rest_backoff_remaining() > 0.0:
             return {}
         client = self._ensure_http_client()
         params = {"symbol": next(iter(want))} if len(want) == 1 else None
         resp = await client.get(BINANCE_TICKER_PRICE_URL, params=params)
-        resp.raise_for_status()
+        try:
+            resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            self._note_rate_limit(exc)
+            raise
         payload = resp.json()
         rows = [payload] if isinstance(payload, dict) else (payload if isinstance(payload, list) else [])
         out: dict[str, float] = {}

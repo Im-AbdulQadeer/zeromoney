@@ -170,6 +170,7 @@ def open_paper_trade(
     _sp = signal.get("params") if isinstance(signal.get("params"), dict) else {}
     _tp1_rr = max(1.5, float(_sp.get("tp1_rr", 1.5)))
     _tp2_rr = max(2.2, min(float(_sp.get("tp2_rr", signal.get("rr") or 2.6)), 6.5))
+    _tp1_rr = min(_tp1_rr, _tp2_rr - 0.5)
     if _sdist > 0.0:
         tp1 = round((entry_fill + _tp1_rr * _sdist) if side == "LONG" else (entry_fill - _tp1_rr * _sdist), 8)
         tp2 = round((entry_fill + _tp2_rr * _sdist) if side == "LONG" else (entry_fill - _tp2_rr * _sdist), 8)

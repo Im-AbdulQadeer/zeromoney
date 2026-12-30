@@ -105,13 +105,20 @@ async def health(request: Request) -> JSONResponse:
     coins_count = int(status_info.get("total_coins", 0))
     scheduler_running = bool(sched.is_running) if isinstance(sched, AutonomousScheduler) else False
 
+    monitor_age = sched.monitor_age_sec if isinstance(sched, AutonomousScheduler) else None
+    monitor_ok = bool(sched.monitor_healthy) if isinstance(sched, AutonomousScheduler) else False
+    feed_age = status_info.get("last_tick_age_sec")
+    price_feed_fresh = bool(ws_connected and feed_age is not None and float(feed_age) < 30.0)
+    live_ok = (not settings.enable_live_feeds) or (price_feed_fresh and monitor_ok)
     payload = {
-        "status": "ok" if db_ok else "degraded",
+        "status": "ok" if (db_ok and live_ok) else "degraded",
         "version": APP_VERSION,
         "mode": TRADING_MODE,
         "db": "ok" if db_ok else "error",
         "ws_connected": ws_connected,
         "coins_count": coins_count,
         "scheduler_running": scheduler_running,
+        "price_feed_fresh": price_feed_fresh,
+        "monitor_age_sec": monitor_age,
     }
     return JSONResponse(status_code=200 if db_ok else 503, content=payload)
