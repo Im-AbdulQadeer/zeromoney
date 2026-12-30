@@ -24,12 +24,14 @@ def test_health_returns_200_and_expected_payload(monkeypatch, tmp_path: Path) ->
             assert response.status_code == 200
             assert response.json() == {
                 "status": "ok",
-                "version": "v2-step40",
+                "version": "v2-step41",
                 "mode": "paper",
                 "db": "ok",
                 "ws_connected": False,
                 "coins_count": 0,
                 "scheduler_running": False,
+                "price_feed_fresh": False,
+                "monitor_age_sec": None,
             }
             assert client.get("/docs").status_code == 404
             assert client.get("/redoc").status_code == 404
