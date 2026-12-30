@@ -381,7 +381,9 @@ def run_time_machine(
             elif family == "rsi_bb_mean_reversion_v1":
                 _bu, _bm, _bl, _bw = bollinger_bands(closes, bb_len, bb_std)
                 if math.isfinite(float(_bu[i])) and math.isfinite(float(_bl[i])):
-                    triggered = bool(lo <= float(_bl[i]) and cl > float(_bl[i]) and rv <= 34.0 and cl >= op) if side_u == "LONG" else bool(hi >= float(_bu[i]) and cl < float(_bu[i]) and rv >= 66.0 and cl <= op)
+                    _rl, _rh, _amax = float(cfg.get("rsi_low", 34.0)), float(cfg.get("rsi_high", 66.0)), float(cfg.get("adx_max", 24.0))
+                    if dx <= _amax:
+                        triggered = bool(lo <= float(_bl[i]) and cl > float(_bl[i]) and rv <= _rl and cl >= op) if side_u == "LONG" else bool(hi >= float(_bu[i]) and cl < float(_bu[i]) and rv >= _rh and cl <= op)
             elif family == "donchian_4h_turtle_v1":
                 ph, pl = donchian_prior(highs[: i + 1], lows[: i + 1], period=ch_len)
                 if ph is not None and pl is not None:

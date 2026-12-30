@@ -275,7 +275,10 @@ def evaluate_order_risk(
     if allowed_risk < profile.min_viable_risk_usd:
         return {"approved": False, "reason": "daily_budget_too_low"}
 
-    raw_qty = allowed_risk / stop_dist
+    _ef_sz = MAKER_FEE_PCT if str(exec_mode).upper() == "MAKER" else TAKER_FEE_PCT
+    _slip_legs = 1.0 if str(exec_mode).upper() == "MAKER" else 2.0
+    cost_per_unit = entry * (_ef_sz + TAKER_FEE_PCT + _slip_legs * SLIPPAGE_PCT)
+    raw_qty = allowed_risk / (stop_dist + cost_per_unit)
     max_notional = equity * profile.max_leverage
     if raw_qty * entry > max_notional:
         raw_qty = max_notional / entry
@@ -298,7 +301,9 @@ def evaluate_order_risk(
     # Ensure actual SL risk (including entry+exit taker fees) never exceeds budget
     _ef = MAKER_FEE_PCT if str(exec_mode).upper() == "MAKER" else TAKER_FEE_PCT
     actual_round_trip_fees = notional * (_ef + TAKER_FEE_PCT)
-    actual_risk_usd = (qty * stop_dist) + actual_round_trip_fees
+    actual_risk_usd = (qty * stop_dist) + actual_round_trip_fees + notional * _slip_legs * SLIPPAGE_PCT
+    if actual_risk_usd > allowed_risk + 1e-9:
+        return {"approved": False, "reason": "risk_exceeds_trade_cap"}
     if actual_risk_usd > remaining_daily_budget + 1e-6:
         return {"approved": False, "reason": "risk_exceeds_daily_budget"}
 

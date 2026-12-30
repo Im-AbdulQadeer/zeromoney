@@ -29,6 +29,21 @@ DEFAULT_MAX_HOLD_HOURS = 18
 MAX_LOCKED_RUNNER_HOURS = 30
 
 
+def trade_timeframe(strategy_name: str | None, timeframe: str | None = None) -> str:
+    """Single source of truth for a trade timeframe: '1d' | '4h' | '1h' | '15m'."""
+    tf = str(timeframe or "").lower().strip()
+    if tf in ("1d", "4h", "1h", "15m"):
+        return tf
+    sn = str(strategy_name or "").lower()
+    if "@1d" in sn or "_1d_" in sn or "_daily_" in sn or sn.endswith("_daily"):
+        return "1d"
+    if "@1h" in sn or "_1h_" in sn:
+        return "1h"
+    if "@4h" in sn or "_4h_" in sn:
+        return "4h"
+    return "15m"
+
+
 def _fill_entry(raw_price: float, side: str) -> float:
     return raw_price * (1.0 + SLIPPAGE_PCT) if side == "LONG" else raw_price * (1.0 - SLIPPAGE_PCT)
 
@@ -62,16 +77,25 @@ def maybe_reset_daily_counters(
     *,
     tz_name: str = "Asia/Karachi",
     current_day: str | None = None,
+    now_dt: datetime | None = None,
 ) -> bool:
-    """Reset daily_loss_used automatically when the trading day rolls over."""
+    """Reset daily_loss_used when the trading day rolls over (active cooldown survives)."""
     acct = account_id.upper().strip()
     day = current_day if current_day is not None else today_in_timezone(tz_name)
     row = conn.execute(
-        "SELECT trading_day FROM accounts WHERE id = ? LIMIT 1;",
+        "SELECT trading_day, paused_until FROM accounts WHERE id = ? LIMIT 1;",
         (acct,),
     ).fetchone()
     if row is None or str(row["trading_day"]) == day:
         return False
+    now = datetime.now(timezone.utc) if now_dt is None else now_dt
+    pu = _parse_iso(row["paused_until"])
+    if pu is not None and pu > now:
+        conn.execute(
+            "UPDATE accounts SET daily_loss_used = 0.0, trading_day = ?, updated_at = ? WHERE id = ?;",
+            (day, utc_now_iso(), acct),
+        )
+        return True
     conn.execute(
         """
         UPDATE accounts
@@ -116,7 +140,7 @@ def open_paper_trade(
     now = datetime.now(timezone.utc) if now_dt is None else now_dt
     now_iso = now.isoformat(timespec="seconds")
     acct = account_id.upper().strip()
-    maybe_reset_daily_counters(conn, acct, tz_name=tz_name, current_day=now.date().isoformat() if tz_name == "UTC" else None)
+    maybe_reset_daily_counters(conn, acct, tz_name=tz_name, current_day=now.date().isoformat() if tz_name == "UTC" else None, now_dt=now)
 
     symbol = str(signal.get("symbol", "")).upper().strip()
     filters = _load_coin_filters(conn, symbol)
@@ -159,8 +183,8 @@ def open_paper_trade(
             account_id, signal_id, symbol, side, status,
             qty, remaining_qty, entry_price, stop_loss, initial_stop_loss,
             tp1, tp2, realized_pnl, fees_paid, profit_locked,
-            trailing_stop, strategy_name, technique_name, regime, opened_at
-        ) VALUES (?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?)
+            trailing_stop, strategy_name, technique_name, regime, opened_at, timeframe
+        ) VALUES (?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?)
         """,
         (
             acct,
@@ -180,6 +204,7 @@ def open_paper_trade(
             str(signal.get("technique_name", "")),
             str(signal.get("regime", "")),
             now_iso,
+            trade_timeframe(str(signal.get("strategy_name", "")), str(signal.get("timeframe") or (_sp or {}).get("interval") or "")),
         ),
     )
     trade_id = int(cur.lastrowid or 0)
@@ -369,7 +394,10 @@ def refresh_account_equity(
     for r in open_rows:
         px = live_prices.get(str(r["symbol"]))
         if px is None or not (math.isfinite(px) and px > 0.0):
-            continue
+            _cp = conn.execute("SELECT last_price FROM coins WHERE symbol = ? LIMIT 1;", (str(r["symbol"]),)).fetchone()
+            px = float(_cp["last_price"]) if (_cp is not None and _cp["last_price"]) else None
+            if px is None or not (math.isfinite(px) and px > 0.0):
+                continue
         unrealized += _leg_gross_pnl(str(r["side"]), float(r["entry_price"]), float(px), float(r["remaining_qty"]))
 
     equity = cash + unrealized
@@ -456,11 +484,14 @@ def manage_open_trades(
                 reason = "PROFIT_LOCK_BE"
             else:
                 reason = "STOP_LOSS"
-            events.append(_finalize_trade_close(conn, trade, raw_exit_price=stop_loss, exit_reason=reason, now=now))
+            _sl_raw = min(stop_loss, price) if side == "LONG" else max(stop_loss, price)
+            events.append(_finalize_trade_close(conn, trade, raw_exit_price=_sl_raw, exit_reason=reason, now=now))
             continue
 
         # 2) TP1 PROFIT LOCK (partial close + move SL to fee-covered Break-Even)
-        _skip_partial = ("@1d" in str(trade["strategy_name"] or "").lower() or "_1d_" in str(trade["strategy_name"] or "").lower())
+        _tf_row = trade["timeframe"] if "timeframe" in trade.keys() else None
+        _tf_t = trade_timeframe(trade["strategy_name"], _tf_row)
+        _skip_partial = (_tf_t == "1d")
         if not profit_locked and not _skip_partial and tp1 is not None:
             tp1_hit = (price >= tp1) if side == "LONG" else (price <= tp1)
             if tp1_hit:
@@ -517,9 +548,7 @@ def manage_open_trades(
                 continue
 
         # 4) ATR TRAILING STOP (ratchets forward ONLY once profit is locked)
-        _sn_t = str(trade["strategy_name"] or "").lower()
-        _tf_t = "1d" if ("@1d" in _sn_t or "_1d_" in _sn_t) else ("4h" if ("@1h" not in _sn_t and "_1h_" not in _sn_t and ("@4h" in _sn_t or "_4h_" in _sn_t or "turtle" in _sn_t)) else ("1h" if ("@1h" in _sn_t or "_1h_" in _sn_t) else "15m"))
-        _atr_raw = atrs.get(f"{sym}:{_tf_t}") or atrs.get(sym)
+        _atr_raw = atrs.get(f"{sym}:{_tf_t}") if _tf_t != "15m" else (atrs.get(f"{sym}:15m") or atrs.get(sym))
         if profit_locked and _atr_raw is not None:
             atr_val = float(_atr_raw)
             if math.isfinite(atr_val) and atr_val > 0.0:
@@ -543,7 +572,8 @@ def manage_open_trades(
                             "new_stop_loss": round(candidate, 8),
                         }
                     )
-                    continue
+                    stop_loss = round(candidate, 8)
+                    trailing_stop = stop_loss
 
         # 4b) ACTIVE EXIT GUARDIAN (SMART_EXIT + BTC_PROTECT_EXIT + LOCK_1.0R)
         _isl_g = float(trade["initial_stop_loss"] or stop_loss) if "initial_stop_loss" in trade.keys() else stop_loss
@@ -552,7 +582,7 @@ def manage_open_trades(
         if _ext_reason in ("SMART_REVERSAL", "TREND_FLIP_EXIT", "BTC_PROTECT_EXIT") and rem_qty > 0.0:
             events.append(_finalize_trade_close(conn, trade, raw_exit_price=price, exit_reason=_ext_reason, now=now))
             continue
-        if _idist_g > 0.0:
+        if _idist_g > 0.0 and _tf_t != "1d":
             _rnow_g = ((price - entry_fill) if side == "LONG" else (entry_fill - price)) / _idist_g
             _fpaid = float(trade["funding_paid"] or 0.0) if "funding_paid" in trade.keys() else 0.0
             _cost_per_u = entry_fill * (MAKER_FEE_PCT + TAKER_FEE_PCT + SLIPPAGE_PCT) + (abs(_fpaid) / max(float(trade["qty"] or 1.0), 1e-9))
@@ -562,7 +592,7 @@ def manage_open_trades(
             elif _rnow_g >= 2.0:
                 _lock_off = max(1.0 * _idist_g, _cost_per_u * 1.4)
             elif not profit_locked and _rnow_g >= 1.0:
-                _lock_off = max(0.25 * _idist_g, _cost_per_u * 1.4)
+                _lock_off = max(0.50 * _idist_g, _cost_per_u * 1.4)
             if _lock_off is not None:
                 _soft_sl = round((entry_fill + _lock_off) if side == "LONG" else (entry_fill - _lock_off), 8)
                 _cur_sl = round(float(stop_loss), 8)
@@ -583,8 +613,7 @@ def manage_open_trades(
         opened_dt = _parse_iso(trade["opened_at"])
         if opened_dt is not None:
             age = now - opened_dt
-            _sn_l = str(trade["strategy_name"] or "").lower()
-            _eff_h = 1080 if ("@1d" in _sn_l or "_1d_" in _sn_l) else (36 if ("@1h" not in _sn_l and "_1h_" not in _sn_l and ("_4h_" in _sn_l or "@4h" in _sn_l or "turtle" in _sn_l)) else max(1, int(max_hold_hours)))
+            _eff_h = 1080 if _tf_t == "1d" else (36 if _tf_t == "4h" else max(1, int(max_hold_hours)))
             _eff_r = 1080 if _eff_h == 1080 else (48 if _eff_h == 36 else MAX_LOCKED_RUNNER_HOURS)
             if not profit_locked and _eff_h < 36 and age >= timedelta(hours=10):
                 _isl = float(trade["initial_stop_loss"] or stop_loss) if "initial_stop_loss" in trade.keys() else stop_loss

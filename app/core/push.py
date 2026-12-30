@@ -175,6 +175,8 @@ def send_push_to_audience(
     pref_key = "signal_created" if ntype == "signal" else ntype
     for r in rows:
         prefs = parse_notify_prefs(r["notify_prefs_json"] if "notify_prefs_json" in r.keys() else None, role=str(r["role"]))
+        if pref_key == "signal_dismissed" and str(r["role"]).upper() != "OWNER":
+            continue
         if not prefs.get("enabled", True):
             continue
         if pref_key in prefs and not prefs[pref_key]:

@@ -360,7 +360,7 @@ def run_trade_management_step(
     )
     for ev in events:
         etype = ev.get("event")
-        if etype in {"PROFIT_LOCKED", "TRAIL_UPDATED"}:
+        if etype == "PROFIT_LOCKED":
             _record_run(conn, "Profit Maker", "OK", f"{account_id} {ev['symbol']} {etype}")
         elif etype == "CLOSED":
             pnl = float(ev.get("realized_pnl", 0.0))
@@ -421,17 +421,18 @@ def process_signal_pipeline(
     _record_run(conn, "Algorithm Reader", "OK", f"{symbol} vol={sig['score_breakdown'].get('volume_ratio')} intel={idelta:+d} {','.join(itags) or 'none'}")
     _record_run(conn, "Signal Maker", "OK", f"{symbol} {sig['side']} ({sig['tier']}) score={sig['score']}.")
 
-    if fear_greed is not None and int(fear_greed) <= 20 and str(sig.get("side", "")).upper() == "LONG":
+    if fear_greed is not None and int(fear_greed) <= 20 and str(sig.get("side", "")).upper() == "LONG" and symbol.upper().strip() != "BTCUSDT":
         _record_message(conn, "CRO", "Signal Maker", "VETO", f"{symbol} LONG blocked: extreme_fear_fg_{fear_greed}")
         return {"symbol": symbol, "signal": None, "veto_reason": f"extreme_fear_fg_{fear_greed}", "A": "extreme_fear_long_blocked", "B": "extreme_fear_long_blocked"}
 
     sname = str(sig.get("strategy_name", ""))
     sparams = sig.get("params") if isinstance(sig.get("params"), dict) else None
     _spiv = str((sparams or {}).get("interval", "")).lower()
-    _is4h = (_spiv == "4h" or (_spiv != "1h" and "@1h" not in sname.lower() and "_1h_" not in sname.lower() and ("_4h_" in sname.lower() or "@4h" in sname.lower() or "turtle" in sname.lower())))
-    _is1d = ("@1d" in sname.lower() or "_1d_" in sname.lower() or _spiv == "1d")
-    _tm_bars = (candles_1d if (_is1d and candles_1d and len(candles_1d) >= 80) else (candles_4h if (_is4h and len(candles_4h) >= 80) else candles_1h))
-    tm_a = run_time_machine(_tm_bars, side=str(sig["side"]), strategy_name=sname, params=sparams, strict_min_samples=False, max_hold_bars=18, now_ms=now_ms)
+    _is4h = (_spiv == "4h" or (_spiv != "1h" and "@1h" not in sname.lower() and "_1h_" not in sname.lower() and ("_4h_" in sname.lower() or "@4h" in sname.lower())))
+    _is1d = ("@1d" in sname.lower() or "_1d_" in sname.lower() or "_daily_" in sname.lower() or _spiv == "1d")
+    _tm_bars = (list(candles_1d or []) if _is1d else (candles_4h if _is4h else candles_1h))
+    _tm_hold = 45 if _is1d else (9 if _is4h else 18)
+    tm_a = run_time_machine(_tm_bars, side=str(sig["side"]), strategy_name=sname, params=sparams, strict_min_samples=False, max_hold_bars=_tm_hold, maker_entry=(str(sig.get("exec_mode") or "TAKER").upper() == "MAKER"), now_ms=now_ms)
     if not tm_a["passed"]:
         _record_message(conn, "CRO", "Signal Maker", "VETO", f"{symbol} rejected by Time Machine: {tm_a['reason']}")
         return {"symbol": symbol, "signal": sig, "time_machine": tm_a, "A": f"tm_veto:{tm_a['reason']}", "B": f"tm_veto:{tm_a['reason']}"}
@@ -481,7 +482,7 @@ def process_signal_pipeline(
             _record_message(conn, "CRO", "Trade Opener", "VETO", f"[B] {symbol} blocked by Vault: {v_reason}")
             outcomes["B"] = {"opened": False, "reason": v_reason}
         else:
-            tm_b = run_time_machine(_tm_bars, side=str(sig["side"]), strategy_name=sname, params=sparams, strict_min_samples=(not _b_365_fast), max_hold_bars=18, now_ms=now_ms)
+            tm_b = run_time_machine(_tm_bars, side=str(sig["side"]), strategy_name=sname, params=sparams, strict_min_samples=(not _b_365_fast), max_hold_bars=_tm_hold, maker_entry=(em == "MAKER"), now_ms=now_ms)
             if not tm_b["passed"]:
                 _record_message(conn, "CRO", "Trade Opener", "VETO", f"[B] {symbol} TM strict veto: {tm_b['reason']}")
                 outcomes["B"] = {"opened": False, "reason": f"tm_veto:{tm_b['reason']}"}

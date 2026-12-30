@@ -435,6 +435,7 @@ def init_db(db_path: str | Path | None = None) -> Path:
         _ensure_column(conn, "users", "notify_prefs_json", "notify_prefs_json TEXT NOT NULL DEFAULT '{}'")
         _ensure_column(conn, "trades", "funding_paid", "funding_paid REAL NOT NULL DEFAULT 0.0")
         _ensure_column(conn, "trades", "last_funding_at", "last_funding_at TEXT")
+        _ensure_column(conn, "trades", "timeframe", "timeframe TEXT")
         for _col in ("funding_rate", "open_interest", "oi_change_pct", "whale_ls_ratio", "retail_ls_ratio", "taker_buy_sell_ratio", "orderbook_imbalance"):
             _ensure_column(conn, "coins", _col, f"{_col} REAL")
         _ensure_column(conn, "coins", "intel_updated_at", "intel_updated_at TEXT")

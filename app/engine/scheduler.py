@@ -35,7 +35,7 @@ from app.core.push import dispatch_pending_notifications
 from app.engine.indicators import atr, drop_unclosed_candles
 from app.engine.intel import MarketIntelService, compute_btc_gate, save_intel_snapshot
 from app.engine.market_data import MarketDataService, read_usd_pkr_rate_from_db
-from app.engine.reports import generate_midnight_reports, get_tz
+from app.engine.reports import generate_midnight_reports, get_tz, public_exit_label
 from app.engine.shadow_engine import (
     evaluate_shadow_promotions,
     get_promoted_strategies,
@@ -94,18 +94,22 @@ def _eval_active_exit_signal(
         return None
     cur_r = ((market_price - entry) if side == "LONG" else (entry - market_price)) / sdist
 
-    # 1) BTC Emergency Dump/Pump Protect (only banks profit if >= +0.25R)
-    if btc_gate and sym != "BTCUSDT" and cur_r >= 0.25:
+    sn = str(trade_row["strategy_name"] or "").lower()
+    from app.engine.trade_manager import trade_timeframe as _ttf
+    _tf = _ttf(trade_row["strategy_name"], trade_row["timeframe"] if "timeframe" in trade_row.keys() else None)
+    is_mr = ("rsi_bb" in sn) or ("mean_reversion" in sn)
+
+    # 1) BTC Emergency Dump/Pump Protect (only banks profit if >= +0.25R); skip daily holds
+    if btc_gate and sym != "BTCUSDT" and cur_r >= 0.25 and _tf != "1d":
         if side == "LONG" and bool(btc_gate.get("block_alt_long")):
             return "BTC_PROTECT_EXIT"
         if side == "SHORT" and bool(btc_gate.get("block_alt_short")):
             return "BTC_PROTECT_EXIT"
 
-    # 2) Closed-candle EMA20 reversal (profit >= +0.40R) or EMA20xEMA50 flip after >= 3 bars
-    sn = str(trade_row["strategy_name"] or "").lower()
-    if "@1d" in sn or "_1d_" in sn:
+    # 2) Closed-candle EMA20 reversal / EMA20xEMA50 flip; exempt daily & mean-reversion
+    if _tf == "1d" or is_mr:
         return None
-    is_4h = ("@1h" not in sn and "_1h_" not in sn and ("_4h_" in sn or "@4h" in sn))
+    is_4h = (_tf == "4h")
     bars = drop_unclosed_candles(candles_4h if is_4h else candles_1h)
     if len(bars) < 55:
         return None
@@ -160,6 +164,7 @@ class AutonomousScheduler:
         self._market = market_data
         self._llm = llm_router
         self._task: asyncio.Task[None] | None = None
+        self._monitor_task: asyncio.Task[None] | None = None
         self._scan_offset = 0
         self._last_scan_mono = 0.0
         self._last_oversight_mono = 0.0
@@ -173,7 +178,7 @@ class AutonomousScheduler:
 
     @property
     def is_running(self) -> bool:
-        return self._task is not None and not self._task.done()
+        return (self._task is not None and not self._task.done()) and (self._monitor_task is None or not self._monitor_task.done())
 
     def get_status(self) -> dict[str, Any]:
         return {
@@ -186,15 +191,19 @@ class AutonomousScheduler:
         if self.is_running:
             return
         self._task = asyncio.create_task(self._main_loop(), name="autonomous-scheduler")
+        self._monitor_task = asyncio.create_task(self._monitor_loop(), name="trade-monitor")
         logger.info("AutonomousScheduler started.")
 
     async def stop(self) -> None:
         task = self._task
+        mon = self._monitor_task
         self._task = None
-        if task is not None:
-            task.cancel()
-            with suppress(asyncio.CancelledError):
-                await task
+        self._monitor_task = None
+        for t in (task, mon):
+            if t is not None:
+                t.cancel()
+                with suppress(asyncio.CancelledError):
+                    await t
         logger.info("AutonomousScheduler stopped.")
 
     def _pick_scan_symbols(self) -> list[str]:
@@ -268,8 +277,8 @@ class AutonomousScheduler:
             if etype == "SOFT_LOCKED":
                 _insert_notification(
                     conn, account_id=acct, audience="ALL", ntype="profit_locked",
-                    title=f"[{acct}] Profit Protected (+1R): {sym}",
-                    body=f"Stop-Loss shifted above entry ({ev.get('new_stop_loss')}) to protect gains.",
+                    title=f"[{acct}] Profit Protected: {sym}",
+                    body="Protective stop adjusted to safeguard open gains.",
                     sentiment="PROFIT",
                 )
             elif etype == "PROFIT_LOCKED":
@@ -279,7 +288,7 @@ class AutonomousScheduler:
                     audience="ALL",
                     ntype="profit_locked",
                     title=f"[{acct}] Profit Locked: {sym}",
-                    body=f"TP1 hit! 50% closed, Stop-Loss shifted to Break-Even ({ev.get('new_stop_loss')}).",
+                    body="Partial profit secured; protective stop adjusted.",
                     sentiment="PROFIT",
                 )
             elif etype == "CLOSED":
@@ -292,7 +301,7 @@ class AutonomousScheduler:
                     audience="ALL",
                     ntype="trade_closed",
                     title=f"[{acct}] Trade Closed: {sym} ({'PROFIT' if pnl > 0 else 'LOSS'})",
-                    body=f"PnL: {sign}{pnl:.4f} USDT | Reason: {ev.get('exit_reason')}",
+                    body=f"PnL: {sign}{pnl:.4f} USDT | {public_exit_label(str(ev.get('exit_reason') or ''), pnl)[1] or 'Position closed.'}",
                     sentiment=sentiment,
                 )
                 if ev.get("cooldown_triggered"):
@@ -319,6 +328,18 @@ class AutonomousScheduler:
         record_snap = (now_mono - self._last_snapshot_mono) >= EQUITY_SNAPSHOT_INTERVAL_SECONDS
         if record_snap:
             self._last_snapshot_mono = now_mono
+
+        if open_syms and self._cfg().enable_live_feeds:
+            _age = self._market.get_status().get("last_tick_age_sec")
+            if _age is None or _age > 10.0:
+                try:
+                    _rp = await self._market.refresh_open_prices_rest(open_syms)
+                    live_prices.update(_rp)
+                except Exception as _rexc:
+                    logger.debug("REST price fallback skipped: %s", _rexc)
+
+        if not open_syms and not record_snap:
+            return {"A_events": 0, "B_events": 0, "shadow_events": 0}
 
         def _work() -> dict[str, Any]:
             ev_a = []
@@ -388,7 +409,7 @@ class AutonomousScheduler:
                 c15 = await self._market.fetch_klines(sym, "15m", limit=160)
                 c1h = await self._market.fetch_klines(sym, "1h", limit=210)
                 c4h = await self._market.fetch_klines(sym, "4h", limit=260)
-                c1d = await self._market.fetch_klines(sym, "1d", limit=80)
+                c1d = await self._market.fetch_klines(sym, "1d", limit=200)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -440,9 +461,12 @@ class AutonomousScheduler:
                             if _rsn:
                                 _ex_map[f"{_tr['account_id']}:{_tr['id']}"] = _rsn
                         if _ex_map:
+                            _all_open = [str(r[0]) for r in conn.execute("SELECT DISTINCT symbol FROM trades WHERE status IN ('OPEN', 'PARTIAL');").fetchall()]
+                            _px_full = {k: float(v["last_price"]) for k, v in self._market.get_live_quotes(_all_open).items() if v.get("last_price")}
+                            _px_full[sym] = market_price
                             for _ac in ("A", "B"):
                                 _evg = run_trade_management_step(
-                                    conn, _ac, {sym: market_price}, atr_map=self._atr_map,
+                                    conn, _ac, _px_full, atr_map=self._atr_map,
                                     funding_map=(self._intel.get_funding_map() if cfg.enable_live_feeds else None),
                                     exit_signals=_ex_map, now_dt=_now_g,
                                 )
@@ -474,7 +498,7 @@ class AutonomousScheduler:
                             )
                         elif isinstance(res_a, dict) and res_a.get("reason"):
                             _insert_notification(
-                                conn, account_id="A", audience="ALL", ntype="signal_dismissed",
+                                conn, account_id="A", audience="OWNER", ntype="signal_dismissed",
                                 title=f"[A] Signal Dismissed: {sym}",
                                 body="Filtered out by risk controls.",
                                 sentiment="INFO",
@@ -809,18 +833,24 @@ class AutonomousScheduler:
             )
         return {"checked": len(targets), "promoted": added, "symbols": sorted(added_syms)}
 
+    async def _monitor_loop(self) -> None:
+        """Dedicated 3s SL/TP/trail monitor independent of scans/LLM/backtests."""
+        await asyncio.sleep(5.0)
+        while True:
+            try:
+                await self.run_fast_monitor()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("Fast monitor error: %s", exc)
+            await asyncio.sleep(FAST_MONITOR_SECONDS)
+
     async def _main_loop(self) -> None:
         # Let market_data sync coins & WS before the first scan cycle
         await asyncio.sleep(15.0)
         try:
             while True:
                 now_mono = time.monotonic()
-                try:
-                    await self.run_fast_monitor()
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    logger.warning("Fast monitor error: %s", exc)
 
                 if (now_mono - self._last_scan_mono) >= SCAN_INTERVAL_SECONDS:
                     self._last_scan_mono = now_mono

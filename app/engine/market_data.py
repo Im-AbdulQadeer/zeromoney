@@ -29,7 +29,8 @@ logger = logging.getLogger(__name__)
 BINANCE_EXCHANGE_INFO_URL = "https://fapi.binance.com/fapi/v1/exchangeInfo"
 BINANCE_TICKER_24H_URL = "https://fapi.binance.com/fapi/v1/ticker/24hr"
 BINANCE_KLINES_URL = "https://fapi.binance.com/fapi/v1/klines"
-BINANCE_MINI_TICKER_WS_URL = "wss://fstream.binance.com/ws/!miniTicker@arr"
+BINANCE_MINI_TICKER_WS_URL = "wss://fstream.binance.com/market/ws/!miniTicker@arr"
+BINANCE_TICKER_PRICE_URL = "https://fapi.binance.com/fapi/v1/ticker/price"
 
 PKR_RATE_URLS: tuple[str, ...] = (
     "https://open.er-api.com/v6/latest/USD",
@@ -245,6 +246,8 @@ def parse_mini_ticker_batch(
     updates: dict[str, dict[str, float]] = {}
     for entry in items:
         if not isinstance(entry, dict):
+            continue
+        if entry.get("st") not in (None, 1, "1"):
             continue
         symbol = str(entry.get("s", "")).upper().strip()
         if not symbol:
@@ -782,7 +785,8 @@ class MarketDataService:
                     backoff = WS_BACKOFF_INITIAL_SECONDS
                     logger.info("Connected to Binance combined !miniTicker@arr stream.")
 
-                    async for raw_msg in ws:
+                    while True:
+                        raw_msg = await asyncio.wait_for(ws.recv(), timeout=30.0)
                         with self._state_lock:
                             known = frozenset(self._coins.keys()) if self._coins else None
                         updates = parse_mini_ticker_batch(raw_msg, known_symbols=known)
@@ -821,7 +825,13 @@ class MarketDataService:
         )
         candles = parse_klines_payload(raw_data)
         if candles:
-            self.klines_cache.set(cache_key, candles, ttl_seconds=ttl)
+            _now_ms = int(time.time() * 1000)
+            _last_ct = int(candles[-1].get("close_time") or 0)
+            _rem = (_last_ct - _now_ms) / 1000.0
+            if _last_ct <= _now_ms:
+                self.klines_cache.set(cache_key, candles, ttl_seconds=ttl)
+            elif _rem > 1.0:
+                self.klines_cache.set(cache_key, candles, ttl_seconds=min(float(ttl), _rem))
         return candles
 
     async def refresh_pkr_rate(self) -> float:
@@ -868,6 +878,36 @@ class MarketDataService:
                     (key, val, now_iso),
                 )
 
+    async def refresh_open_prices_rest(self, symbols: list[str]) -> dict[str, float]:
+        """Lightweight REST fallback when WS ticks are stale."""
+        want = {s.upper().strip() for s in symbols if s}
+        if not want:
+            return {}
+        client = self._ensure_http_client()
+        params = {"symbol": next(iter(want))} if len(want) == 1 else None
+        resp = await client.get(BINANCE_TICKER_PRICE_URL, params=params)
+        resp.raise_for_status()
+        payload = resp.json()
+        rows = [payload] if isinstance(payload, dict) else (payload if isinstance(payload, list) else [])
+        out: dict[str, float] = {}
+        now_iso = utc_now_iso()
+        with self._state_lock:
+            for item in rows:
+                if not isinstance(item, dict):
+                    continue
+                sym = str(item.get("symbol", "")).upper().strip()
+                if sym not in want:
+                    continue
+                px = _safe_float(item.get("price"))
+                if px is not None and px > 0.0:
+                    out[sym] = px
+                    coin = self._coins.get(sym)
+                    if coin is not None:
+                        coin.last_price = px
+                        coin.updated_at = now_iso
+                        self._dirty_symbols.add(sym)
+        return out
+
     def get_status(self) -> dict[str, Any]:
         """Return lightweight status snapshot for /health and /api/market/status."""
         cfg = self._cfg()
@@ -900,10 +940,11 @@ class MarketDataService:
         if last_tick_mono is not None:
             last_tick_age = round(max(0.0, time.monotonic() - last_tick_mono), 1)
 
+        ws_healthy = bool(ws_connected and last_tick_age is not None and last_tick_age < 30.0)
         return {
             "total_coins": total,
             "eligible_coins": eligible,
-            "ws_connected": ws_connected,
+            "ws_connected": ws_healthy,
             "last_tick_age_sec": last_tick_age,
             "usd_pkr_rate": usd_pkr_rate,
             "last_sync_at": last_sync_at,

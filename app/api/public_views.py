@@ -59,7 +59,9 @@ def _expected_close_iso(opened_at: str, strategy_name: str = "") -> str | None:
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         sn = (strategy_name or "").lower()
-        hrs = 1080 if ("@1d" in sn or "_1d_" in sn) else (36 if ("@1h" not in sn and "_1h_" not in sn and ("_4h_" in sn or "@4h" in sn or "turtle" in sn)) else 18)
+        from app.engine.trade_manager import trade_timeframe as _ttf
+        _tf = _ttf(sn)
+        hrs = 1080 if _tf == "1d" else (36 if _tf == "4h" else 18)
         return (dt + timedelta(hours=hrs)).isoformat(timespec="seconds")
     except ValueError:
         return None

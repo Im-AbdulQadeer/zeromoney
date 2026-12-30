@@ -885,7 +885,7 @@ def evaluate_symbol_with_reason(
             continue
         sn_l = strat_name.lower()
         _piv = str(params.get('interval', '')).lower()
-        _is1d_s = (_piv == '1d' or '@1d' in sn_l or '_1d_' in sn_l) and bool(atr_1d_e) and len(c1d) >= 57
+        _is1d_s = (_piv == '1d' or '@1d' in sn_l or '_1d_' in sn_l or '_daily_' in sn_l) and bool(atr_1d_e) and len(c1d) >= 57
         _is4h_s = (not _is1d_s) and (_piv == '4h' or (_piv != '1h' and '@1h' not in sn_l and ('_4h_' in sn_l or '@4h' in sn_l))) and bool(atr_4h_e)
         _is_wick_1h_s = (_is_wick_only and ('@1h' in sn_l or _piv == '1h') and ('365d' in sn_l or sn_l.startswith('wf_')) and bool(atr_1h_e))
         if not htf_ok and not _is4h_s and not _is1d_s and not _is_wick_1h_s:

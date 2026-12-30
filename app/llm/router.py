@@ -264,7 +264,7 @@ class FreeLLMRouter:
         system_prompt: str,
         user_prompt: str,
         fallback_fn: Callable[[], dict[str, Any]],
-        order: tuple[str, ...] = ("gemini", "groq", "openrouter"),
+        order: tuple[str, ...] = ("groq", "gemini", "openrouter"),
         max_tokens: int = 350,
     ) -> dict[str, Any]:
         """Try free LLM providers in order with secret redaction, falling back deterministically."""

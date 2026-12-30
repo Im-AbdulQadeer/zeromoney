@@ -11,7 +11,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parents[2]
-APP_VERSION = "v2-step39"
+APP_VERSION = "v2-step40"
 TRADING_MODE = "paper"
 
 
