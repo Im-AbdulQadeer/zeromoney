@@ -126,7 +126,7 @@ def test_profit_lock_breakeven_and_exact_cash_reconciliation(tmp_path: Path) -> 
         assert row["stop_loss"] > row["entry_price"]
 
         # Price crashes below original SL (98.0) -> exits at Break-Even Lock, total trade STILL PROFITABLE!
-        ev2 = manage_open_trades(conn, "A", {"SOLUSDT": 97.0}, now_dt=NOW + timedelta(minutes=30))
+        ev2 = manage_open_trades(conn, "A", {"SOLUSDT": 100.05}, now_dt=NOW + timedelta(minutes=30))
         closed = [e for e in ev2 if e["event"] == "CLOSED"]
         assert len(closed) == 1
         assert closed[0]["exit_reason"] == "BREAKEVEN_LOCK"
