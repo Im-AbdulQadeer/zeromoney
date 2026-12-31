@@ -452,6 +452,7 @@ def manage_open_trades(
     atr_map: dict[str, float] | None = None,
     funding_map: dict[str, float] | None = None,
     funding_interval_map: dict[str, int] | None = None,
+    mark_price_map: dict[str, float] | None = None,
     exit_signals: dict[str, str] | None = None,
     partial_close_pct: float = DEFAULT_PARTIAL_CLOSE_PCT,
     trail_atr_mult: float = DEFAULT_TRAIL_ATR_MULT,
@@ -501,6 +502,12 @@ def manage_open_trades(
         rem_qty = float(trade["remaining_qty"])
 
         # 1) HARD STOP-LOSS CHECK FIRST (never loosens, never skipped)
+        _mp = float(mark_price_map.get(sym) or 0.0) if mark_price_map else 0.0
+        _liq_dist = (1.0 / 5.0) - 0.02
+        _liq_px = entry_fill * (1.0 - _liq_dist) if side == "LONG" else entry_fill * (1.0 + _liq_dist)
+        if _mp > 0.0 and ((side == "LONG" and _mp <= _liq_px) or (side == "SHORT" and _mp >= _liq_px)):
+            events.append(_finalize_trade_close(conn, trade, raw_exit_price=_mp, exit_reason="LIQUIDATION", now=now))
+            continue
         sl_hit = (price <= stop_loss) if side == "LONG" else (price >= stop_loss)
         if sl_hit:
             if trailing_stop is not None:

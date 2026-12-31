@@ -447,10 +447,10 @@ class AutonomousScheduler:
             ev_s = []
             with transaction(self._cfg().db_file) as conn:
                 ev_a = run_trade_management_step(
-                    conn, "A", live_prices, atr_map=self._atr_map, funding_map=(self._intel.get_funding_map() if self._cfg().enable_live_feeds else None), funding_interval_map=(self._intel.get_funding_interval_map() if self._cfg().enable_live_feeds else None), record_snapshot=record_snap
+                    conn, "A", live_prices, atr_map=self._atr_map, funding_map=(self._intel.get_funding_map() if self._cfg().enable_live_feeds else None), funding_interval_map=(self._intel.get_funding_interval_map() if self._cfg().enable_live_feeds else None), mark_price_map=(self._intel.get_mark_price_map() if self._cfg().enable_live_feeds else None), record_snapshot=record_snap
                 )
                 ev_b = run_trade_management_step(
-                    conn, "B", live_prices, atr_map=self._atr_map, funding_map=(self._intel.get_funding_map() if self._cfg().enable_live_feeds else None), funding_interval_map=(self._intel.get_funding_interval_map() if self._cfg().enable_live_feeds else None), record_snapshot=record_snap
+                    conn, "B", live_prices, atr_map=self._atr_map, funding_map=(self._intel.get_funding_map() if self._cfg().enable_live_feeds else None), funding_interval_map=(self._intel.get_funding_interval_map() if self._cfg().enable_live_feeds else None), mark_price_map=(self._intel.get_mark_price_map() if self._cfg().enable_live_feeds else None), record_snapshot=record_snap
                 )
                 ev_s = manage_shadow_trades(conn, live_prices)
                 self._emit_trade_events_notifications(conn, ev_a + ev_b)

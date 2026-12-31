@@ -1,80 +1,726 @@
 {% extends "base.html" %}
-{% block title %}Shadow Lab | Owner Console{% endblock %}
+{% block title %}Shadow Arena | Owner Console{% endblock %}
 {% block mobile_title %}Shadow{% endblock %}
-{% block page_title %}Shadow R&amp;D Arena{% endblock %}
+{% block page_title %}Owner Lab{% endblock %}
 
 {% block content %}
-<div x-data="shadowPage()" x-init="load()" class="stagger space-y-5">
-  <section class="card spot p-5 md:p-6">
-    <div class="relative flex flex-wrap items-center gap-x-6 gap-y-3" style="z-index:1">
-      <div class="flex items-center gap-3"><div class="w-10 h-10 rounded-2xl grid place-items-center" style="background:rgb(var(--c-gold)/.14);border:1px solid rgb(var(--c-gold)/.3)"><i data-lucide="layers" class="w-5 h-5 gold"></i></div><div><div class="eyebrow gold">Promotion gate</div><div class="text-[12.5px] t-muted mt-0.5">New AI-made strategies are tested live here, separate from Accounts A and B.</div></div></div>
-      <div class="flex flex-wrap gap-2 ml-auto"><span class="chip chip-lg num">25+ trades</span><span class="chip chip-lg chip-up num">Net ROI &gt; 0%</span><span class="chip chip-lg chip-ice num">PF ≥ 1.30</span><span class="chip chip-lg chip-gold num">Max DD ≤ 10%</span></div>
+<div class="sh" id="sh-root">
+
+  <!-- 1. Command header -->
+  <header class="sh-head">
+    <div class="sh-headline">
+      <h2 class="sh-title">Shadow Arena</h2>
+      <span class="sh-dot sh-dot-live" id="sh-pulse" aria-hidden="true"></span>
+      <span class="sh-stamp"><span class="num" id="sh-clock">--:--:--</span> PKT<span class="sh-stamp-sub" id="sh-updated">Loading…</span></span>
     </div>
-  </section>
-
-  <div x-show="loaded && strategies.length === 0" x-cloak class="card p-12 text-center text-[13px] t-muted">No shadow strategies are testing yet.</div>
-
-  <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-    <template x-for="s in strategies" :key="s.id">
-      <article class="card spot lift p-5 space-y-4 rise">
-        <div class="flex items-start justify-between gap-3 relative" style="z-index:1">
-          <div class="min-w-0"><div class="num font-bold text-[14.5px] t-head truncate-1" x-text="s.name"></div><div class="text-[12px] t-muted mt-0.5" x-text="s.technique_name"></div></div>
-          <div class="flex items-center gap-1.5 shrink-0"><span class="chip" :class="(s.exec_mode || 'TAKER') === 'MAKER' ? 'chip-gold' : ''" x-text="s.exec_mode || 'TAKER'"></span><span class="chip chip-lg" :class="s.status === 'PROMOTED' ? 'chip-up' : (s.status === 'TESTING' ? 'chip-ice' : 'chip-down')" x-text="s.status"></span></div>
+    <div class="sh-tools">
+      <label class="sh-search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="sh-q" type="search" placeholder="Search engine or coin…" autocomplete="off" spellcheck="false" aria-label="Search engine or coin">
+      </label>
+      <div class="sh-popwrap">
+        <button type="button" class="sh-btn" id="sh-filter-btn" aria-haspopup="true" aria-expanded="false" aria-controls="sh-pop">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg>Filters<span class="sh-badge num" id="sh-filter-n" hidden></span>
+        </button>
+        <div class="sh-pop" id="sh-pop" role="group" aria-label="Filters" hidden>
+          <div class="sh-fl"><span>Timeframe</span><div class="sh-choices" data-filter="tf"></div></div>
+          <div class="sh-fl"><span>Source</span><div class="sh-choices" data-filter="source"></div></div>
+          <div class="sh-fl"><span>Age</span><div class="sh-choices" data-filter="fresh"></div></div>
+          <div class="sh-fl"><span>Sort by</span><div class="sh-choices" data-filter="sort"></div></div>
+          <button type="button" class="sh-link" id="sh-reset">Reset filters</button>
         </div>
-        <div class="grid grid-cols-4 gap-2 text-center relative" style="z-index:1">
-          <div class="tile"><span class="lbl">Trades</span><div class="v num" x-text="s.closed_trades + '/25'"></div></div>
-          <div class="tile"><span class="lbl">Win %</span><div class="v num" x-text="ZM.fmtNum(s.win_rate * 100, 1) + '%'"></div></div>
-          <div class="tile"><span class="lbl">ROI %</span><div class="v num" :class="ZM.cls(s.net_roi_pct)" x-text="ZM.fmtPct(s.net_roi_pct, 2)"></div></div>
-          <div class="tile"><span class="lbl">PF / DD</span><div class="v num text-[11.5px]" x-text="ZM.fmtNum(s.profit_factor, 2) + ' / ' + ZM.fmtNum(s.max_drawdown_pct, 1) + '%'"></div></div>
-        </div>
-        <div x-show="s.status === 'TESTING'" class="relative space-y-3" style="z-index:1">
-          <div><div class="flex justify-between lbl mb-1.5"><span>Gate progress</span><span class="num" x-text="Math.min(100, Math.round((s.closed_trades / 25) * 100)) + '%'"></span></div><div class="meter ice"><i :style="'width:' + Math.min(100, (s.closed_trades / 25) * 100) + '%'"></i></div></div>
-          <div class="flex gap-2"><button type="button" @click="act(s.id, 'promote')" class="btn btn-profit btn-sm flex-1">Promote to A</button><button type="button" @click="act(s.id, 'archive')" class="btn btn-loss btn-sm flex-1">Archive</button></div>
-        </div>
-      </article>
-    </template>
-  </section>
+      </div>
+      <button type="button" class="sh-btn sh-btn-icon" id="sh-refresh" aria-label="Refresh" title="Refresh">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/></svg>
+      </button>
+    </div>
+  </header>
 
-  <section class="card p-4 md:p-5">
-    <div class="flex items-center justify-between mb-3 px-1"><h2 class="h-title text-[16px] font-semibold">Recent shadow trades</h2><span class="chip num" x-text="recentTrades.length"></span></div>
-    <div class="overflow-x-auto">
-      <table class="tbl">
-        <thead><tr><th>Strat #</th><th>Coin</th><th>Side</th><th class="r">Entry</th><th class="r">PnL</th><th class="r">Status</th></tr></thead>
-        <tbody>
-          <template x-for="t in recentTrades" :key="t.id">
-            <tr>
-              <td class="num" x-text="'#' + t.strategy_id"></td>
-              <td class="num font-semibold t-head" x-text="t.symbol"></td>
-              <td><span class="chip" :class="t.side === 'LONG' ? 'chip-up' : 'chip-down'" x-text="t.side"></span></td>
-              <td class="r num" x-text="ZM.fmtPrice(t.entry_price)"></td>
-              <td class="r num font-semibold" :class="ZM.cls(t.pnl)" x-text="ZM.fmtSigned(t.pnl, 3)"></td>
-              <td class="r"><span class="chip" x-text="t.status"></span></td>
-            </tr>
-          </template>
-        </tbody>
+  <nav class="sh-seg" id="sh-seg" aria-label="Engine views"><span class="sh-seg-ind" aria-hidden="true"></span></nav>
+
+  <!-- 2. KPI strip -->
+  <section class="sh-kpis" id="sh-kpis" aria-label="Key figures"></section>
+
+  <!-- 3. External cron labs -->
+  <section class="sh-labs" id="sh-labs" aria-label="Cron labs"></section>
+
+  <!-- 4. Master table -->
+  <section class="sh-panel" aria-label="Engines">
+    <div class="sh-scroll">
+      <table class="sh-table">
+        <thead>
+          <tr>
+            <th class="sh-c-check"><span class="sh-sr">Compare</span></th>
+            <th class="sh-c-engine">Engine</th>
+            <th>Status</th>
+            <th class="sh-r">Trades</th>
+            <th class="sh-r">Win%</th>
+            <th class="sh-r">PF</th>
+            <th class="sh-r">Today · Kal · Parso</th>
+            <th class="sh-r">Overall Net</th>
+            <th class="sh-c-go"><span class="sh-sr">Open</span></th>
+          </tr>
+        </thead>
+        <tbody id="sh-rows"></tbody>
       </table>
     </div>
-    <div x-show="recentTrades.length === 0" class="text-[12.5px] py-10 text-center t-muted">No shadow trades opened yet.</div>
+    <div class="sh-empty" id="sh-empty">Loading engines…</div>
+    <button type="button" class="sh-more" id="sh-more" hidden></button>
   </section>
+  <noscript><p class="sh-empty">JavaScript is required for the Shadow Arena.</p></noscript>
+</div>
+
+<!-- Overlays (moved to <body> on load) -->
+<div class="sh-layer sh-scrim" id="sh-scrim" hidden></div>
+<aside class="sh-layer sh-drawer" id="sh-drawer" role="dialog" aria-modal="true" aria-labelledby="sh-d-title" hidden></aside>
+
+<div class="sh-layer sh-dock" id="sh-dock" role="region" aria-label="Compare selection" hidden>
+  <span aria-live="polite"><b class="num" id="sh-dock-n">0</b> selected</span>
+  <button type="button" class="sh-btn sh-btn-accent" id="sh-compare">Compare</button>
+  <button type="button" class="sh-link" id="sh-clear">Clear</button>
+</div>
+
+<div class="sh-layer sh-modal" id="sh-modal" hidden>
+  <div class="sh-dialog sh-dialog-wide" role="dialog" aria-modal="true" aria-labelledby="sh-cmp-title">
+    <div class="sh-dialog-head">
+      <h3 id="sh-cmp-title">Side by side</h3>
+      <button type="button" class="sh-btn sh-btn-icon" data-close="modal" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="sh-scroll" id="sh-cmp"></div>
+  </div>
+</div>
+
+<div class="sh-layer sh-modal sh-modal-top" id="sh-confirm" hidden>
+  <div class="sh-dialog" role="alertdialog" aria-modal="true" aria-labelledby="sh-cf-title" aria-describedby="sh-cf-body">
+    <h3 id="sh-cf-title"></h3>
+    <div id="sh-cf-body"></div>
+    <div class="sh-dialog-actions">
+      <button type="button" class="sh-btn" data-close="confirm">Cancel</button>
+      <button type="button" class="sh-btn" id="sh-cf-ok"></button>
+    </div>
+  </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
+{% raw %}
 <script>
-  function shadowPage() {
-    return {
-      strategies: [], recentTrades: [], loaded: false,
-      async load() {
-        const d = await ZM.get("/api/owner/shadow");
-        if (d) { this.strategies = d.strategies || []; this.recentTrades = d.recent_trades || []; }
-        this.loaded = true;
-      },
-      async act(id, action) {
-        const r = await ZM.send(`/api/owner/shadow/${id}/${action}`, "POST");
-        ZM.toast(r.ok ? (action === "promote" ? "Strategy promoted to Account A" : "Strategy archived") : "Action failed", r.ok ? "ok" : "err");
-        if (r.ok) await this.load();
-      },
-    };
+(() => {
+  "use strict";
+
+  const API = "/api/owner/shadow";
+  const PAGE = 30, TRADE_PAGE = 50, MAX_COMPARE = 4;
+  const $ = (id) => document.getElementById(id);
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  /* All dynamic content goes through textContent / setAttribute. Never innerHTML. */
+  function h(tag, props, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === "class") el.className = v;
+      else if (k === "text") el.textContent = v;
+      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids.flat()) {
+      if (kid === null || kid === undefined || kid === false) continue;
+      el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    }
+    return el;
   }
+  function s(tag, attrs, ...kids) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
+    el.append(...kids);
+    return el;
+  }
+  const icon = (d) => s("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, s("path", { d }));
+
+  /* ---------- formatting ---------- */
+  const isNum = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+  const nf = (v, d = 2) => isNum(v) ? Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—";
+  const sign = (v, d) => {
+    const flat = Math.abs(Number(v)) < 0.5 / 10 ** d;
+    return flat ? "" : (Number(v) > 0 ? "+" : "−");
+  };
+  const money = (v, d = 2) => isNum(v) ? `${sign(v, d)}$${nf(Math.abs(v), d)}` : "—";
+  const pct = (v, d = 2) => isNum(v) ? `${sign(v, d)}${nf(Math.abs(v), d)}%` : "—";
+  const share = (v) => isNum(v) ? `${nf(v * 100, 1)}%` : "—";
+  const dd = (v) => isNum(v) ? `${nf(v, 1)}%` : "—";
+  const tone = (v) => !isNum(v) || Math.abs(Number(v)) < 0.005 ? "sh-flat" : (Number(v) > 0 ? "sh-up" : "sh-down");
+  const signed = (v, fmt = money, extra = "") => h("span", { class: `num ${tone(v)} ${extra}`, text: fmt(v) });
+  const price = (v) => isNum(v) && Number(v) > 0 ? window.ZM.fmtPrice(v) : "—";
+  const pktFmt = (iso, opts) => {
+    if (!iso) return "—";
+    const raw = String(iso);
+    const date = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(raw) || raw.length === 10 ? raw : raw.replace(" ", "T") + "Z");
+    return Number.isNaN(date.getTime()) ? raw : new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Karachi", ...opts }).format(date);
+  };
+  const day = (iso) => pktFmt(iso, { day: "2-digit", month: "short", year: "numeric" });
+  const stamp = (iso) => pktFmt(iso, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  const ago = (days) => isNum(days) ? `${days}d` : "—";
+
+  /* ---------- state ---------- */
+  const SEGMENTS = [
+    ["live", "Live", (r) => r.status === "PROMOTED"],
+    ["ready", "Ready", (r) => r.badge === "READY"],
+    ["testing", "Testing", (r) => r.status === "TESTING"],
+    ["winners", "Winners", (r) => r.winner],
+    ["failed", "Failed", (r) => r.gate_failed],
+    ["removed", "Removed", (r) => r.status === "ARCHIVED"],
+    ["all", "All", () => true],
+  ];
+  const nz = (v) => isNum(v) ? Number(v) : -Infinity;
+  const SORTS = {
+    default: null,
+    net: (r) => r.stats.net_pnl,
+    today: (r) => nz(r.stats.today),
+    winrate: (r) => nz(r.stats.win_rate),
+    pf: (r) => nz(r.stats.profit_factor),
+    trades: (r) => r.stats.closed,
+    newest: (r) => Date.parse(r.created_at) || 0,
+    active: (r) => Date.parse(r.stats.last_activity) || 0,
+  };
+  const FILTERS = {
+    tf: [["all", "All"], ["15m", "15m"], ["1h", "1h"], ["4h", "4h"], ["1d", "1d"]],
+    source: [["all", "All"], ["MAIN", "MAIN"], ["DB", "DB"], ["CRON", "CRON"]],
+    fresh: [["all", "Any"], ["new", "New <7d"]],
+    sort: [["default", "Default"], ["net", "Net"], ["today", "Today"], ["winrate", "Win%"], ["pf", "PF"], ["trades", "Trades"], ["newest", "Newest"], ["active", "Activity"]],
+  };
+  const DEFAULTS = { tf: "all", source: "all", fresh: "all", sort: "default" };
+  const state = {
+    rows: [], labs: [], kpis: null, loaded: false, segment: null, q: "", limit: PAGE,
+    filters: { ...DEFAULTS }, selected: new Set(), drawer: null, returnFocus: null, pending: null, loading: false,
+  };
+
+  /* ---------- data ---------- */
+  async function load() {
+    if (state.loading) return;
+    state.loading = true;
+    $("sh-refresh").classList.add("is-busy");
+    const data = await window.ZM.get(API);
+    state.loading = false;
+    $("sh-refresh").classList.remove("is-busy");
+    $("sh-pulse").classList.toggle("sh-dot-off", !data);
+    if (!data) {
+      $("sh-updated").textContent = "Refresh failed";
+      if (!state.loaded) $("sh-empty").textContent = "Could not load the arena. Press Refresh to retry.";
+      return;
+    }
+    Object.assign(state, { rows: data.strategies || [], labs: data.labs || [], kpis: data.kpis, loaded: true });
+    $("sh-updated").textContent = "Updated " + pktFmt(data.generated_at, { hour: "2-digit", minute: "2-digit", hour12: false });
+    const ids = new Set(state.rows.map((r) => r.id));
+    state.selected.forEach((id) => { if (!ids.has(id)) state.selected.delete(id); });
+    if (!state.segment) {
+      state.segment = ["live", "testing"].find((key) => state.rows.some(SEGMENTS.find((x) => x[0] === key)[2])) || "all";
+    }
+    render();
+  }
+
+  /* ---------- header, segments, KPIs, labs ---------- */
+  function renderSegments() {
+    const nav = $("sh-seg");
+    if (nav.children.length === 1) {
+      for (const [key, label] of SEGMENTS) {
+        nav.append(h("button", { type: "button", "data-seg": key, onclick: () => { state.segment = key; state.limit = PAGE; renderSegments(); renderTable(); } },
+          label, h("span", { class: "sh-seg-n num" })));
+      }
+    }
+    for (const btn of nav.querySelectorAll("button")) {
+      const [key, , test] = SEGMENTS.find((x) => x[0] === btn.dataset.seg);
+      const n = state.rows.filter(test).length;
+      btn.lastChild.textContent = state.loaded && n && key !== "all" ? n : "";
+      btn.setAttribute("aria-pressed", String(key === state.segment));
+    }
+    moveIndicator();
+  }
+  function moveIndicator() {
+    const nav = $("sh-seg"), on = nav.querySelector('[aria-pressed="true"]'), bar = nav.firstElementChild;
+    if (!on) return;
+    bar.style.width = on.offsetWidth + "px";
+    bar.style.transform = `translateX(${on.offsetLeft}px)`;
+  }
+
+  function renderKpis() {
+    const k = state.kpis;
+    if (!k) return;
+    const card = (value, label, sub, cls) => h("div", { class: `sh-kpi ${cls || ""}` },
+      h("div", { class: "sh-kpi-v num" }, value), h("div", { class: "sh-kpi-l", text: label }), h("div", { class: "sh-kpi-s" }, sub));
+    $("sh-kpis").replaceChildren(
+      card(signed(k.today), "Total PnL · Today", ["Kal ", signed(k.yesterday), "  ·  Parso ", signed(k.two_days_ago)]),
+      card(String(k.live), "Active Live", [h("span", { class: "num", text: k.live_open }), k.live_open === 1 ? " open position" : " open positions"]),
+      card(String(k.ready), "Awaiting Review", k.ready ? "Passed the gate, your call" : "Nothing waiting", k.ready ? "sh-kpi-ready" : ""),
+      card(share(k.testing_win_rate), "Win Rate · Testing", [h("span", { class: "num", text: k.testing_pass }), " pass  ·  ", h("span", { class: "num", text: k.testing_fail }), " fail"]),
+    );
+  }
+
+  function spark(values, big) {
+    const pts = (values || []).filter(isNum).map(Number);
+    if (pts.length < 2) return null;
+    const w = 300, ht = big ? 84 : 36, min = Math.min(...pts), span = (Math.max(...pts) - min) || 1;
+    const d = pts.map((v, i) => `${i ? "L" : "M"}${(i / (pts.length - 1) * w).toFixed(1)} ${(ht - 3 - (v - min) / span * (ht - 6)).toFixed(1)}`).join("");
+    const cls = pts[pts.length - 1] >= pts[0] ? "sh-up" : "sh-down";
+    return s("svg", { class: `sh-spark ${cls}${big ? " sh-spark-big" : ""}`, viewBox: `0 0 ${w} ${ht}`, preserveAspectRatio: "none", role: "img", "aria-label": "Equity trend" },
+      s("path", { d, "vector-effect": "non-scaling-stroke" }));
+  }
+
+  const HEALTH = { live: "Live", stale: "Stale", offline: "No data" };
+  function renderLabs() {
+    $("sh-labs").replaceChildren(...state.labs.map((lab) => {
+      const delta = (label, v) => h("div", null, h("span", { class: "sh-mini", text: label }), signed(v));
+      return h("button", { type: "button", class: `sh-lab sh-lab-${lab.health}`, onclick: () => openDrawer("lab", lab.id) },
+        h("span", { class: "sh-lab-head" },
+          h("span", null, h("span", { class: "sh-lab-title", text: lab.title }), h("span", { class: "sh-sub", text: lab.cadence })),
+          h("span", { class: "sh-health" }, h("span", { class: `sh-dot ${lab.health === "live" ? "sh-dot-live" : "sh-dot-off"}` }), HEALTH[lab.health])),
+        lab.available ? [
+          h("span", { class: "sh-lab-eq" },
+            h("span", { class: "sh-lab-big num", text: isNum(lab.equity_taker) ? "$" + nf(lab.equity_taker) : "—" }),
+            h("span", { class: "sh-mini", text: "TAKER" }),
+            h("span", { class: "sh-lab-maker" }, "MAKER ", h("span", { class: "num", text: isNum(lab.equity_maker) ? "$" + nf(lab.equity_maker) : "—" }))),
+          h("span", { class: "sh-lab-strip" }, delta("Today", lab.today), delta("Kal", lab.yesterday), delta("Parso", lab.two_days_ago),
+            h("div", null, h("span", { class: "sh-mini", text: "DD" }), h("span", { class: "num", text: dd(lab.dd_pct) })),
+            h("div", null, h("span", { class: "sh-mini", text: "Open" }), h("span", { class: "num", text: lab.open_count ?? "—" }))),
+          spark(lab.spark),
+        ] : h("span", { class: "sh-lab-empty", text: "Waiting for the first cron run in ~/zm_audit." }));
+    }));
+  }
+
+  /* ---------- master table ---------- */
+  function matches(r, q) {
+    return !q || [r.name, r.display_name, r.technique_name, r.coin, "#" + r.id, ...(r.params.symbols || [])]
+      .join(" ").toLowerCase().includes(q);
+  }
+  function filtered(segment) {
+    const f = state.filters, q = state.q.trim().toLowerCase(), test = SEGMENTS.find((x) => x[0] === segment)[2];
+    const list = state.rows.filter((r) => test(r) && matches(r, q)
+      && (f.tf === "all" || r.tf === f.tf) && (f.source === "all" || r.source === f.source) && (f.fresh === "all" || r.is_new));
+    const by = SORTS[f.sort];
+    return by ? list.sort((a, b) => by(b) - by(a)) : list;
+  }
+  const pill = (badge) => h("span", { class: `sh-pill sh-pill-${badge.toLowerCase()}` },
+    badge === "LIVE" || badge === "READY" ? h("span", { class: "sh-dot sh-dot-live" }) : null, badge);
+
+  function rowEl(r) {
+    const st = r.stats, full = !state.selected.has(r.id) && state.selected.size >= MAX_COMPARE;
+    const box = h("input", { type: "checkbox", class: "sh-check", "aria-label": "Select " + r.display_name, disabled: full });
+    box.checked = state.selected.has(r.id);
+    box.addEventListener("change", () => {
+      box.checked ? state.selected.add(r.id) : state.selected.delete(r.id);
+      renderTable(); renderDock();
+      const again = $("sh-rows").querySelector(`tr[data-id="${Number(r.id)}"] .sh-check`);
+      if (again) again.focus();
+    });
+    const open = () => openDrawer("strategy", r.id);
+    return h("tr", {
+      class: `${r.status === "ARCHIVED" ? "sh-ghost" : ""} ${state.selected.has(r.id) ? "sh-picked" : ""}`, tabindex: "0", "data-id": r.id,
+      onclick: (e) => { if (!e.target.closest(".sh-c-check")) open(); },
+      onkeydown: (e) => { if (e.target.tagName === "TR" && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); } },
+    },
+      h("td", { class: "sh-c-check" }, h("label", { class: "sh-checkwrap" }, box)),
+      h("td", { class: "sh-c-engine" },
+        h("div", { class: "sh-name", title: r.name }, r.is_new ? h("span", { class: "sh-newdot", title: "New (under 7 days)" }) : null, h("span", { text: r.display_name })),
+        h("div", { class: "sh-sub" }, `#${r.id} · ${r.tf} · ${r.exec_mode || "TAKER"} · ${r.coin} · ${ago(r.age_days)}`)),
+      h("td", null, pill(r.badge)),
+      h("td", { class: "sh-r" }, h("div", { class: "num", text: st.closed }),
+        h("div", { class: "sh-sub num", text: `${st.wins}W ${st.losses}L${st.open ? " · " + st.open + " open" : ""}` })),
+      h("td", { class: "sh-r num", text: share(st.win_rate) }),
+      h("td", { class: "sh-r num", text: nf(st.profit_factor) }),
+      h("td", { class: "sh-r" }, h("div", { class: "sh-tri" },
+        signed(st.today, (v) => money(v, 1)), signed(st.yesterday, (v) => money(v, 1)), signed(st.two_days_ago, (v) => money(v, 1)))),
+      h("td", { class: "sh-r" },
+        h("div", null, signed(st.closed ? st.roi_pct : null, pct, "sh-strong")),
+        h("div", { class: "sh-sub num", text: st.closed ? `${money(st.net_pnl)} · DD ${dd(st.max_drawdown_pct)}` : "no closed trades" })),
+      h("td", { class: "sh-c-go" }, icon("m9 6 6 6-6 6")));
+  }
+
+  function renderTable() {
+    if (!state.loaded) return;
+    const focused = document.activeElement && document.activeElement.matches("#sh-rows tr") ? document.activeElement.dataset.id : null;
+    const list = filtered(state.segment);
+    $("sh-rows").replaceChildren(...list.slice(0, state.limit).map(rowEl));
+    if (focused) { const row = $("sh-rows").querySelector(`tr[data-id="${Number(focused)}"]`); if (row) row.focus({ preventScroll: true }); }
+
+    const empty = $("sh-empty");
+    empty.hidden = list.length > 0;
+    if (!list.length) {
+      empty.replaceChildren();
+      if (state.filters.source === "CRON") empty.append("Cron labs run outside the database. Open them from the two cards above.");
+      else if (!state.rows.length) empty.append("No shadow strategies are testing yet.");
+      else {
+        empty.append("Nothing in this view. ");
+        const elsewhere = filtered("all").length;
+        if (state.segment !== "all" && elsewhere) {
+          empty.append(h("button", { type: "button", class: "sh-link", onclick: () => { state.segment = "all"; renderSegments(); renderTable(); } }, `Show ${elsewhere} in All`));
+        }
+      }
+    }
+    const more = $("sh-more");
+    more.hidden = list.length <= state.limit;
+    more.textContent = `Show more · ${list.length - state.limit} remaining`;
+  }
+
+  function renderDock() {
+    const n = state.selected.size;
+    $("sh-dock-n").textContent = n;
+    $("sh-dock").hidden = n < 2;
+  }
+  function render() { renderSegments(); renderKpis(); renderLabs(); renderTable(); renderDock(); }
+
+  /* ---------- drawer ---------- */
+  function lock() {
+    const open = !$("sh-drawer").hidden || !$("sh-modal").hidden || !$("sh-confirm").hidden;
+    document.body.style.overflow = open ? "hidden" : "";
+  }
+  async function openDrawer(type, id) {
+    if (!state.drawer) state.returnFocus = document.activeElement;
+    const token = {};
+    state.drawer = { type, id, token, data: null, tab: 0, shown: TRADE_PAGE };
+    const el = $("sh-drawer");
+    $("sh-scrim").hidden = false;
+    el.hidden = false;
+    requestAnimationFrame(() => { el.classList.add("is-open"); $("sh-scrim").classList.add("is-open"); });
+    lock();
+    renderDrawer();
+    el.querySelector("[data-close]").focus();
+    await fetchDrawer();
+  }
+  async function fetchDrawer() {
+    const d = state.drawer;
+    if (!d) return;
+    const data = await window.ZM.get(d.type === "lab" ? `${API}/labs/${encodeURIComponent(d.id)}` : `${API}/${Number(d.id)}/detail`);
+    if (!state.drawer || state.drawer.token !== d.token) return;   // closed or replaced meanwhile
+    d.data = data;
+    d.failed = !data;
+    renderDrawer();
+  }
+  function closeDrawer() {
+    if (!state.drawer) return;
+    const el = $("sh-drawer");
+    state.drawer = null;
+    el.classList.remove("is-open");
+    $("sh-scrim").classList.remove("is-open");
+    setTimeout(() => { if (!state.drawer) { el.hidden = true; $("sh-scrim").hidden = true; lock(); } }, 320);
+    document.body.style.overflow = "";
+    const back = state.returnFocus;
+    if (back && back.isConnected) back.focus({ preventScroll: true });
+  }
+
+  const metric = (label, value, cls) => h("div", { class: "sh-metric" }, h("span", { class: "sh-mini", text: label }), h("span", { class: `sh-metric-v num ${cls || ""}` }, value));
+  const strip = (items) => h("div", { class: "sh-strip" }, items.map(([label, v]) => h("div", null, h("span", { class: "sh-mini", text: label }), signed(v))));
+  const meta = (pairs) => h("dl", { class: "sh-meta" }, pairs.map(([k, v]) => h("div", null, h("dt", { text: k }), h("dd", null, v))));
+
+  function bars(series) {
+    const w = 420, ht = 76, mid = ht / 2, step = w / series.length;
+    const max = Math.max(...series.map((p) => Math.abs(p.pnl)), 0.01);
+    const svg = s("svg", { class: "sh-bars", viewBox: `0 0 ${w} ${ht}`, preserveAspectRatio: "none", role: "img", "aria-label": "Daily PnL, last 14 PKT days" },
+      s("line", { x1: 0, x2: w, y1: mid, y2: mid }));
+    series.forEach((p, i) => {
+      const size = p.pnl ? Math.max(2, Math.abs(p.pnl) / max * (mid - 3)) : 1;
+      const rect = s("rect", { x: i * step + step * 0.22, width: step * 0.56, y: p.pnl >= 0 ? mid - size : mid, height: size, rx: 2, class: tone(p.pnl) });
+      rect.append(s("title", null, `${p.date}: ${money(p.pnl)}`));
+      svg.append(rect);
+    });
+    return h("figure", { class: "sh-chart" }, svg,
+      h("figcaption", null, h("span", { text: day(series[0].date) }), h("span", { text: "14 days · PKT" }), h("span", { text: "Today" })));
+  }
+
+  const emptyNote = (text) => h("div", { class: "sh-empty", text });
+  function paged(items, build) {
+    const d = state.drawer;
+    const out = [h("div", { class: "sh-list" }, items.slice(0, d.shown).map(build))];
+    if (items.length > d.shown) out.push(h("button", { type: "button", class: "sh-more", onclick: () => { d.shown += TRADE_PAGE * 2; renderPanel(); } }, `Show more · ${items.length - d.shown} remaining`));
+    return out;
+  }
+  const line = (left, sub, right, rightSub) => h("div", { class: "sh-line" },
+    h("div", null, h("div", { class: "sh-line-t" }, left), h("div", { class: "sh-sub num" }, sub)),
+    h("div", { class: "sh-r" }, h("div", null, right), h("div", { class: "sh-sub" }, rightSub)));
+
+  function tradesPanel(trades) {
+    if (!trades.length) return emptyNote("No trades yet.");
+    return paged(trades, (t) => {
+      const open = t.status !== "CLOSED";
+      return line(
+        [h("span", { class: "num", text: t.symbol }), h("span", { class: "sh-side", text: t.side }), t.book === "A" ? h("span", { class: "sh-tag", title: "Account A paper trade", text: "A" }) : null],
+        `${price(t.entry_price)} → ${open ? "open" : price(t.exit_price)} · SL ${price(t.stop_loss)} · TP ${price(t.tp1)} / ${price(t.tp2)} · qty ${nf(t.qty, 4)} · fee ${nf(t.fees, 4)}${isNum(t.funding) && Number(t.funding) ? " · funding " + nf(t.funding, 4) : ""}`,
+        signed(t.pnl, (v) => money(v, 3)),
+        `${open ? t.status + " · realized · " : ""}${stamp(t.closed_at || t.opened_at)}${t.exit_reason ? " · " + t.exit_reason : ""}`);
+    });
+  }
+  function dailyPanel(daily) {
+    if (!daily.length) return emptyNote("No closed days yet.");
+    return paged(daily, (d) => line(h("span", { class: "num", text: d.date }), `${d.trades} trades · ${d.wins}W ${d.losses}L · fees ${nf(d.fees, 3)} · funding ${nf(d.funding, 3)}`, signed(d.pnl), ""));
+  }
+  const human = (k) => String(k).replace(/_/g, " ");
+  const cell = (v) => v === null || v === undefined || v === "" ? "—" : (typeof v === "object" ? JSON.stringify(v) : String(v));
+  const kv = (obj, skip = []) => h("dl", { class: "sh-kv" }, Object.entries(obj).filter(([k]) => !skip.includes(k)).map(([k, v]) => h("div", null, h("dt", { text: human(k) }), h("dd", { class: "num", text: cell(v) }))));
+
+  function configPanel(strategy, notes) {
+    return [
+      h("h4", { class: "sh-h4", text: "Parameters" }),
+      Object.keys(strategy.params).length ? kv(strategy.params) : emptyNote("No parameters stored."),
+      h("h4", { class: "sh-h4", text: "Research notes" }),
+      notes.length ? notes.map((n) => h("article", { class: "sh-note" },
+        h("div", { class: "sh-mini", text: `${human(n.source)} · ${stamp(n.created_at)}` }),
+        h("div", { class: "sh-line-t", text: n.title }),
+        n.summary ? h("div", { class: "sh-sub num", text: n.summary }) : null,
+        n.lesson ? h("p", { text: n.lesson }) : null)) : emptyNote("No notes yet."),
+    ];
+  }
+
+  /* Lab tabs */
+  function positionsPanel(rows) {
+    if (!rows.length) return emptyNote("No open legs or positions.");
+    return paged(rows, (p) => h("article", { class: "sh-note" }, h("div", { class: "sh-line-t num", text: cell(p.symbol) }), kv(p, ["symbol"])));
+  }
+  function labDailyPanel(id, rows) {
+    if (!rows.length) return emptyNote("No ledger rows yet.");
+    return paged(rows, (d) => id === "xsmom"
+      ? line(h("span", { class: "num", text: d.date_utc }),
+        `price ${cell(d.day_price_pnl)} · funding ${cell(d.day_funding)} · fees ${cell(d.day_fees_taker)} · turnover ${cell(d.turnover_usd)} · gross ${cell(d.gross_usd)} · net ${cell(d.net_usd)} · legs ${cell(d.legs)} · skipped ${cell(d.skipped_mn)} · BTC ${cell(d.btc_px)} · universe ${cell(d.univ_n)}`,
+        signed(d.pnl), `eq $${nf(d.eq_taker)} · mk $${nf(d.eq_maker)} · DD ${cell(d.dd_pct)}%`)
+      : line(h("span", { class: "num", text: d.date }), `${d.trades} trades · ${d.wins}W ${d.losses}L`, signed(d.pnl), "taker"));
+  }
+  function labTradesPanel(rows) {
+    if (!rows.length) return emptyNote("No closed trades yet.");
+    return paged(rows, (t) => line(
+      [h("span", { class: "num", text: cell(t.symbol) }), h("span", { class: "sh-side", text: cell(t.side) })],
+      `${cell(t.entry_px)} → ${cell(t.exit_px)} · qty ${cell(t.qty)} · ${cell(t.bars_held)} bars · R ${cell(t.r_taker)} / mk ${cell(t.r_maker)} · funding ${cell(t.funding_usd)}`,
+      signed(t.pnl_taker, (v) => money(v, 3)),
+      `${stamp(t.closed_utc)} · ${cell(t.reason)} · maker ${money(t.pnl_maker, 3)}`));
+  }
+
+  function tabsFor() {
+    const d = state.drawer, data = d.data;
+    if (d.type === "strategy") {
+      return [
+        [`Trades · ${data.trades.length}`, () => tradesPanel(data.trades)],
+        ["Daily", () => dailyPanel(data.daily)],
+        ["Config & Notes", () => configPanel(data.strategy, data.notes)],
+      ];
+    }
+    const tabs = [
+      [`Open · ${data.positions.length}`, () => positionsPanel(data.positions)],
+      ["Daily", () => labDailyPanel(d.id, data.daily)],
+    ];
+    if (d.id === "lnny" || d.id === "m15_r5") tabs.push([`Closed · ${data.trades.length}`, () => labTradesPanel(data.trades)]);
+    return tabs;
+  }
+  function renderPanel() {
+    const d = state.drawer, panel = $("sh-d-panel");
+    if (!d || !d.data || !panel) return;
+    panel.replaceChildren(...[tabsFor()[d.tab][1]()].flat(2));
+  }
+  function tabBar() {
+    const d = state.drawer;
+    return h("div", { class: "sh-tabs", role: "tablist" }, tabsFor().map(([label], i) => h("button", {
+      type: "button", role: "tab", "aria-selected": String(i === d.tab),
+      onclick: (e) => {
+        d.tab = i; d.shown = TRADE_PAGE;
+        [...e.currentTarget.parentNode.children].forEach((b, n) => b.setAttribute("aria-selected", String(n === i)));
+        renderPanel();
+      },
+    }, label)));
+  }
+
+  function renderDrawer() {
+    const d = state.drawer, el = $("sh-drawer");
+    if (!d) return;
+    const scroll = el.querySelector(".sh-d-body"), top = scroll ? scroll.scrollTop : 0;
+    const isLab = d.type === "lab";
+    const base = isLab ? state.labs.find((x) => x.id === d.id) : state.rows.find((x) => x.id === d.id);
+    const item = d.data ? (isLab ? d.data : d.data.strategy) : base;
+    if (!item) { closeDrawer(); return; }
+    const hadFocus = el.contains(document.activeElement);
+
+    const head = h("div", { class: "sh-d-head" },
+      h("div", { class: "sh-d-titles" },
+        h("div", { class: "sh-d-titlerow" }, h("h3", { id: "sh-d-title", text: isLab ? item.title : item.display_name }),
+          isLab ? h("span", { class: `sh-pill sh-pill-${item.health === "live" ? "live" : "testing"}` }, HEALTH[item.health].toUpperCase()) : pill(item.badge)),
+        h("div", { class: "sh-sub num", text: isLab ? item.cadence : `#${item.id} · ${item.name}` })),
+      h("button", { type: "button", class: "sh-btn sh-btn-icon", "data-close": "drawer", "aria-label": "Close details", onclick: closeDrawer }, icon("M6 6l12 12M18 6 6 18")));
+
+    const body = h("div", { class: "sh-d-body" });
+    if (isLab) {
+      body.append(
+        meta([["Source", "CRON"], ["Last update", item.last_update ? stamp(item.last_update) : "—"], ["Engine", item.available ? HEALTH[item.health] : "Files not found"]]),
+        h("div", { class: "sh-metrics" },
+          metric("Taker equity", isNum(item.equity_taker) ? "$" + nf(item.equity_taker) : "—"),
+          metric("Maker equity", isNum(item.equity_maker) ? "$" + nf(item.equity_maker) : "—"),
+          metric("Drawdown", dd(item.dd_pct)), metric("Open", item.open_count ?? "—"),
+          metric("Closed", item.closed_count ?? "—")),
+        strip([["Today", item.today], ["Yesterday (Kal)", item.yesterday], ["2d Ago (Parso)", item.two_days_ago]]));
+      const chart = spark(item.spark, true);
+      if (chart) body.append(h("figure", { class: "sh-chart" }, chart));
+    } else {
+      const st = item.stats;
+      body.append(
+        meta([["Created", day(item.created_at)], ["Age", ago(item.age_days)], ["Last activity", stamp(st.last_activity)], ["Source", item.source],
+          ["Cohort", item.is_new ? "New" : "Old"], ["Setup", `${item.tf} · ${item.exec_mode || "TAKER"} · ${item.coin}`]]),
+        h("div", { class: "sh-metrics" },
+          metric("Trades", st.closed), metric("Open", st.open), metric("Wins", st.wins), metric("Losses", st.losses), metric("Win rate", share(st.win_rate)),
+          metric("PF", nf(st.profit_factor)), metric("Max DD", dd(st.max_drawdown_pct)), metric("Overall net", money(st.net_pnl), tone(st.net_pnl)),
+          metric("7D PnL", money(st.d7), tone(st.d7)), metric("Fees / Funding", `${nf(st.fees)} / ${nf(st.funding)}`)),
+        strip([["Today", st.today], ["Yesterday (Kal)", st.yesterday], ["2d Ago (Parso)", st.two_days_ago], ["7D", st.d7], ["Overall", st.closed ? st.net_pnl : null]]),
+        st.series ? bars(st.series) : "");
+      if (st.account_a_closed) body.append(h("p", { class: "sh-footnote", text: `Includes ${st.account_a_closed} closed Account A paper trades.` }));
+    }
+    if (d.data) body.append(tabBar(), h("div", { id: "sh-d-panel", role: "tabpanel" }));
+    else if (d.failed) body.append(h("div", { class: "sh-empty" }, "Could not load details. ", h("button", { type: "button", class: "sh-link", onclick: () => { d.failed = false; renderDrawer(); fetchDrawer(); } }, "Retry")));
+    else body.append(h("div", { class: "sh-skel", "aria-label": "Loading" }, h("i"), h("i"), h("i")));
+
+    const foot = isLab ? h("div", { class: "sh-d-foot" }, h("span", { class: "sh-footnote", text: "Read-only external lab." })) : h("div", { class: "sh-d-foot" },
+      item.status !== "ARCHIVED" ? h("button", { type: "button", class: "sh-btn sh-btn-danger", onclick: () => ask("archive", item) }, "Archive") : null,
+      item.status !== "PROMOTED" ? h("button", { type: "button", class: "sh-btn sh-btn-accent", onclick: () => ask("promote", item) }, "Promote to Main") : null);
+
+    el.replaceChildren(head, body, foot);
+    renderPanel();
+    body.scrollTop = top;
+    if (hadFocus) el.querySelector("[data-close]").focus({ preventScroll: true });
+  }
+
+  /* ---------- confirm ---------- */
+  function ask(action, item) {
+    const promote = action === "promote";
+    state.pending = { action, id: item.id, from: document.activeElement };
+    $("sh-cf-title").textContent = promote ? "Promote to Main?" : "Archive this engine?";
+    const paras = promote ? [
+      `“${item.display_name}” (#${item.id}) will be added to Account A paper trading only.`,
+      "It is never auto-added to Account B. B can act on a later STRONG signal only after the Knowledge Vault approves the pattern from Account A results.",
+    ] : [
+      `“${item.display_name}” (#${item.id}) will move to Removed.`,
+      item.status === "PROMOTED" ? "This engine is live. It will stop producing new Account A signals; trades already open keep being managed." : "Its trade history is kept.",
+    ];
+    if (promote && item.badge !== "READY" && item.badge !== "PASS") paras.push("Warning: this engine has not passed the Shadow gate.");
+    $("sh-cf-body").replaceChildren(...paras.map((p) => h("p", { text: p })));
+    const ok = $("sh-cf-ok");
+    ok.textContent = promote ? "Promote to Account A" : "Archive";
+    ok.className = "sh-btn " + (promote ? "sh-btn-accent" : "sh-btn-danger");
+    ok.disabled = false;
+    $("sh-confirm").hidden = false;
+    lock();
+    document.querySelector('#sh-confirm [data-close]').focus();
+  }
+  function closeConfirm() {
+    const from = state.pending && state.pending.from;
+    state.pending = null;
+    $("sh-confirm").hidden = true;
+    lock();
+    if (from && from.isConnected) from.focus();
+  }
+  async function confirmAction() {
+    const p = state.pending;
+    if (!p) return;
+    $("sh-cf-ok").disabled = true;
+    const res = await window.ZM.send(`${API}/${Number(p.id)}/${p.action}`, "POST");
+    window.ZM.toast(res.ok ? (p.action === "promote" ? "Promoted to Account A" : "Engine archived") : "Action failed", res.ok ? "ok" : "err");
+    closeConfirm();
+    if (!res.ok) return;
+    await load();
+    await fetchDrawer();
+  }
+
+  /* ---------- compare ---------- */
+  function openCompare() {
+    const picks = [...state.selected].map((id) => state.rows.find((r) => r.id === id)).filter(Boolean);
+    if (picks.length < 2) return;
+    const st = (key) => (r) => r.stats[key];
+    const ROWS = [
+      ["Status", (r) => r.badge], ["Source", (r) => r.source], ["TF", (r) => r.tf], ["Age", (r) => ago(r.age_days)],
+      ["Open", (r) => r.stats.open],
+      ["Trades / W / L", (r) => `${r.stats.closed} · ${r.stats.wins}W ${r.stats.losses}L`],
+      ["WR%", st("win_rate"), share, "max"], ["PF", st("profit_factor"), nf, "max"], ["Max DD%", st("max_drawdown_pct"), dd, "min"],
+      ["Today", st("today"), money, "max", true], ["Kal", st("yesterday"), money, "max", true], ["Parso", st("two_days_ago"), money, "max", true],
+      ["7D", st("d7"), money, "max", true], ["Overall Net", (r) => r.stats.closed ? r.stats.net_pnl : null, money, "max", true],
+    ];
+    const table = h("table", { class: "sh-cmp" },
+      h("thead", null, h("tr", null, h("th"), picks.map((r) => h("th", { scope: "col" }, h("div", { class: "sh-line-t", text: r.display_name }), h("div", { class: "sh-sub num", text: `#${r.id} · ${r.coin}` }))))),
+      h("tbody", null, ROWS.map(([label, get, fmt, best, tinted]) => {
+        const values = picks.map(get), numbers = values.filter(isNum).map(Number);
+        const target = best && numbers.length > 1 && new Set(numbers).size > 1 ? Math[best](...numbers) : null;
+        return h("tr", null, h("th", { scope: "row", text: label }), values.map((v) => h("td", {
+          class: `num ${tinted ? tone(v) : ""} ${target !== null && isNum(v) && Number(v) === target ? "sh-best" : ""}`,
+          text: fmt ? fmt(v) : String(v),
+        })));
+      })));
+    $("sh-cmp").replaceChildren(table);
+    $("sh-modal").hidden = false;
+    lock();
+    document.querySelector('#sh-modal [data-close]').focus();
+  }
+  function closeModal() { $("sh-modal").hidden = true; lock(); $("sh-compare").focus(); }
+
+  /* ---------- wiring ---------- */
+  function setPop(open) {
+    $("sh-pop").hidden = !open;
+    $("sh-filter-btn").setAttribute("aria-expanded", String(open));
+  }
+  function renderFilters() {
+    for (const group of document.querySelectorAll("#sh-pop [data-filter]")) {
+      const key = group.dataset.filter;
+      if (!group.children.length) {
+        for (const [value, label] of FILTERS[key]) {
+          group.append(h("button", { type: "button", "data-v": value, onclick: () => { state.filters[key] = value; state.limit = PAGE; renderFilters(); renderTable(); } }, label));
+        }
+      }
+      [...group.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === state.filters[key])));
+    }
+    const n = Object.keys(DEFAULTS).filter((k) => state.filters[k] !== DEFAULTS[k]).length;
+    $("sh-filter-n").hidden = !n;
+    $("sh-filter-n").textContent = n;
+  }
+
+  function init() {
+    for (const id of ["sh-scrim", "sh-drawer", "sh-dock", "sh-modal", "sh-confirm"]) document.body.append($(id));
+    renderFilters();
+    renderSegments();
+
+    $("sh-q").addEventListener("input", (e) => { state.q = e.target.value; state.limit = PAGE; renderTable(); });
+    $("sh-filter-btn").addEventListener("click", () => setPop($("sh-pop").hidden));
+    $("sh-reset").addEventListener("click", () => { state.filters = { ...DEFAULTS }; renderFilters(); renderTable(); });
+    document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".sh-popwrap")) setPop(false); });
+    $("sh-refresh").addEventListener("click", async () => { await load(); await fetchDrawer(); });
+    $("sh-more").addEventListener("click", () => { state.limit += PAGE; renderTable(); });
+    $("sh-scrim").addEventListener("click", closeDrawer);
+    $("sh-compare").addEventListener("click", openCompare);
+    $("sh-clear").addEventListener("click", () => { state.selected.clear(); renderTable(); renderDock(); });
+    $("sh-cf-ok").addEventListener("click", confirmAction);
+    document.querySelector('#sh-confirm [data-close]').addEventListener("click", closeConfirm);
+    document.querySelector('#sh-modal [data-close]').addEventListener("click", closeModal);
+    $("sh-modal").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeModal(); });
+    $("sh-confirm").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeConfirm(); });
+
+    document.addEventListener("keydown", (e) => {
+      const top = !$("sh-confirm").hidden ? $("sh-confirm") : !$("sh-modal").hidden ? $("sh-modal") : state.drawer ? $("sh-drawer") : null;
+      if (e.key === "Escape") {
+        if (!$("sh-confirm").hidden) closeConfirm();
+        else if (!$("sh-modal").hidden) closeModal();
+        else if (!$("sh-pop").hidden) { setPop(false); $("sh-filter-btn").focus(); }
+        else closeDrawer();
+        return;
+      }
+      if (e.key === "Tab" && top) {   // keep focus inside the topmost dialog
+        const items = [...top.querySelectorAll("button:not([disabled]), input, a[href]")].filter((n) => n.offsetParent !== null);
+        if (!items.length) return;
+        const first = items[0], last = items[items.length - 1];
+        if (!top.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+        else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
+
+    const tick = () => { $("sh-clock").textContent = window.ZM.clock(); };
+    tick();
+    setInterval(tick, 1000);
+    window.addEventListener("resize", moveIndicator);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(moveIndicator);
+    load();
+    window.ZM.poll(() => { if (!state.pending) load(); }, 60000);
+  }
+  init();
+})();
 </script>
+{% endraw %}
 {% endblock %}

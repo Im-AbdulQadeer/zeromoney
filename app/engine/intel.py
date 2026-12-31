@@ -253,6 +253,13 @@ class MarketIntelService:
     def get_funding_interval_map(self) -> dict[str, int]:
         return dict(self._funding_intervals)
 
+    def get_mark_price_map(self) -> dict[str, float]:
+        return {
+            s: float(v['mark_price'])
+            for s, v in self._premium.items()
+            if isinstance(v, dict) and float(v.get('mark_price') or 0.0) > 0.0
+        }
+
     def get_btc_gate(self) -> dict[str, Any]:
         return dict(self._btc_gate)
 
