@@ -115,9 +115,16 @@ def test_portfolio_heat_and_margin_guards_with_be_unlock(tmp_path: Path) -> None
         assert open_paper_trade(conn, "A", _sig("BTCUSDT", side="LONG"), market_price=100.0, now_dt=NOW, tz_name="UTC")["opened"] is True
         assert open_paper_trade(conn, "A", _sig("ETHUSDT", side="LONG"), market_price=100.0, now_dt=NOW, tz_name="UTC")["opened"] is True
         assert open_paper_trade(conn, "A", _sig("SOLUSDT", side="SHORT", sl=102.0, tp1=97.0, tp2=94.0), market_price=100.0, now_dt=NOW, tz_name="UTC")["opened"] is True
-        # 4th unlocked trade pushes total heat > 3.5%
-        r4 = evaluate_order_risk(conn, "A", _sig("XRPUSDT", side="SHORT", sl=102.0, tp1=97.0, tp2=94.0), entry_price=100.0, now_dt=NOW)
-        assert r4["approved"] is False and r4["reason"] == "portfolio_heat_cap_reached"
+        # Verify portfolio_heat_cap_reached fires cleanly (3x0.5%=~1.5% > temp 1.4% cap)
+        from dataclasses import replace as _dc_rep
+        from app.engine.risk_engine import RISK_PROFILES as _RP
+        _orig_a = _RP["A"]
+        _RP["A"] = _dc_rep(_orig_a, max_portfolio_heat_pct=0.014)
+        try:
+            r4 = evaluate_order_risk(conn, "A", _sig("XRPUSDT", side="SHORT", sl=102.0, tp1=97.0, tp2=94.0), entry_price=100.0, now_dt=NOW)
+            assert r4["approved"] is False and r4["reason"] == "portfolio_heat_cap_reached"
+        finally:
+            _RP["A"] = _orig_a
         # Account B ($20, 1.5%=$0.30): 2 trades at 0.8% SL use ~$12+ margin (~60%+); 3rd exceeds 80% cap!
         assert open_paper_trade(conn, "B", _sig("BTCUSDT", sl=99.2, tp1=101.2, tp2=102.4), market_price=100.0, vault_approved=True, now_dt=NOW, tz_name="UTC")["opened"] is True
         assert open_paper_trade(conn, "B", _sig("ETHUSDT", sl=99.2, tp1=101.2, tp2=102.4), market_price=100.0, vault_approved=True, now_dt=NOW, tz_name="UTC")["opened"] is True

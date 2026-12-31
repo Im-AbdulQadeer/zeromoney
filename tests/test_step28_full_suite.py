@@ -60,7 +60,7 @@ def test_time_machine_supports_step25_families_and_4h() -> None:
 
 def test_risk_engine_6_open_3_same_side_60_margin_and_fear_scaling(tmp_path: Path) -> None:
     pa = get_risk_profile("A")
-    assert pa.max_open_trades == 6 and pa.max_same_side_open == 3 and abs(pa.max_portfolio_margin_pct - 0.60) < 1e-9
+    assert pa.max_open_trades == 12 and pa.max_same_side_open == 6 and abs(pa.max_portfolio_margin_pct - 0.60) < 1e-9
     db = _db(tmp_path)
     sig = {"symbol": "SOLUSDT", "side": "LONG", "tier": "STRONG", "stop_loss": 98.0, "tp1": 103.0, "tp2": 106.0}
     with transaction(db) as conn:

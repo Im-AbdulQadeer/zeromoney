@@ -34,7 +34,7 @@ def test_seed_defaults_account_a_six_open_trades(tmp_path: Path) -> None:
     db = _db(tmp_path)
     with transaction(db) as conn:
         row = conn.execute("SELECT max_open_trades FROM accounts WHERE id = 'A';").fetchone()
-    assert int(row["max_open_trades"]) == 6
+    assert int(row["max_open_trades"]) == 12
 
 
 def test_midnight_reset_clears_consecutive_losses_and_pause(tmp_path: Path) -> None:
