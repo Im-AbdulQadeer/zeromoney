@@ -731,6 +731,63 @@ def _eval_rsi_bb_mean_reversion(
     return {"vol_ratio": vr, "timing_pts": 19.0, "rules": ["rsi_bb_overbought_reject"], "cm": cm}
 
 
+def _eval_donch12_4h(
+    side: str, opens: np.ndarray, highs: np.ndarray, lows: np.ndarray,
+    closes: np.ndarray, volumes: np.ndarray, regime_info: dict[str, Any],
+    params: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    cfg = params or {}
+    ch_len = int(cfg.get("channel_len", 12))
+    if closes.shape[0] < max(110, ch_len + 5):
+        return None
+    if float(regime_info.get("adx_1h", 0.0)) < float(cfg.get("adx_min", 30.0)):
+        return None
+    vr = volume_ratio_prior(volumes, 20)
+    if vr is None or vr < float(cfg.get("vol_mult", 1.5)):
+        return None
+    e100 = _last_finite(ema(closes, 100))
+    ph, pl = donchian_prior(highs, lows, period=ch_len)
+    if e100 is None or ph is None or pl is None:
+        return None
+    o, h, lo, c = float(opens[-1]), float(highs[-1]), float(lows[-1]), float(closes[-1])
+    cm = candle_metrics(o, h, lo, c)
+    if side == "LONG":
+        if not (c > ph and c > e100):
+            return None
+        return {"vol_ratio": vr, "timing_pts": 20.0, "rules": ["donch12_4h_long_ema100"], "cm": cm}
+    if not (c < pl and c < e100):
+        return None
+    return {"vol_ratio": vr, "timing_pts": 20.0, "rules": ["donch12_4h_short_ema100"], "cm": cm}
+
+
+def _eval_lnny_adx40_1h(
+    side: str, opens: np.ndarray, highs: np.ndarray, lows: np.ndarray,
+    closes: np.ndarray, volumes: np.ndarray, regime_info: dict[str, Any],
+    params: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    cfg = params or {}
+    if closes.shape[0] < 210:
+        return None
+    if float(regime_info.get("adx_1h", 0.0)) < float(cfg.get("adx_min", 40.0)):
+        return None
+    vr = volume_ratio_prior(volumes, 20)
+    if vr is None or vr < float(cfg.get("vol_mult", 1.8)):
+        return None
+    e200 = _last_finite(ema(closes, 200))
+    ph, pl = donchian_prior(highs, lows, period=20)
+    if e200 is None or ph is None or pl is None:
+        return None
+    o, h, lo, c = float(opens[-1]), float(highs[-1]), float(lows[-1]), float(closes[-1])
+    cm = candle_metrics(o, h, lo, c)
+    if side == "LONG":
+        if not (c > ph and c > e200):
+            return None
+        return {"vol_ratio": vr, "timing_pts": 20.0, "rules": ["lnny_adx40_donch20_long"], "cm": cm}
+    if not (c < pl and c < e200):
+        return None
+    return {"vol_ratio": vr, "timing_pts": 20.0, "rules": ["lnny_adx40_donch20_short"], "cm": cm}
+
+
 def _eval_turtle_55_daily(
     side: str, opens: np.ndarray, highs: np.ndarray, lows: np.ndarray,
     closes: np.ndarray, volumes: np.ndarray, regime_info: dict[str, Any],
@@ -786,6 +843,8 @@ _STRATEGY_EVALUATORS = {
     "macd_trend_continuation_v1": _eval_macd_trend_continuation,
     "rsi_bb_mean_reversion_v1": _eval_rsi_bb_mean_reversion,
     "turtle_55_daily_v1": _eval_turtle_55_daily,
+    "lnny_adx40_1h_v1": _eval_lnny_adx40_1h,
+    "donch12_4h_v1": _eval_donch12_4h,
     "wickless_daily_v1": _eval_wickless_daily,
 }
 
@@ -934,6 +993,62 @@ def evaluate_symbol_with_reason(
             _iok, _iveto, s_intel_delta, s_intel_tags = evaluate_intel_adjustment(s_side, intel)
             if not _iok: continue
             tf_lbl, op_a, hi_a, lo_a, cl_a, vo_a, e_atr, e_px, hit = '4h', o4h, h4h, l4h, cl4h, v4h, atr_4h_e, float(cl4h[-1]), _hit_r
+        elif _is4h_s and base_name == "donch12_4h_v1":
+            if len(cl4h) < 110 or not atr_4h_e:
+                continue
+            _dx4_arr, _, _ = adx(h4h, l4h, cl4h, 14)
+            _dx4 = _last_finite(_dx4_arr)
+            if _dx4 is None or _dx4 < float(params.get("adx_min", 30.0)):
+                continue
+            _hit_d = _side_d = None
+            for _cand_s in ("LONG", "SHORT"):
+                _sr = {**regime_info, "regime": "STRONG_TREND", "htf_bias": "BULL" if _cand_s == "LONG" else "BEAR", "adx_1h": float(_dx4)}
+                _th = evaluator(_cand_s, o4h, h4h, l4h, cl4h, v4h, _sr, params)
+                if _th is not None:
+                    _hit_d, _side_d, s_regime, s_regime_info = _th, _cand_s, "STRONG_TREND", _sr
+                    break
+            if _hit_d is None or _side_d is None:
+                continue
+            s_side = _side_d
+            if btc_gate and sym != "BTCUSDT":
+                if s_side == "LONG" and bool(btc_gate.get("block_alt_long")): continue
+                if s_side == "SHORT" and bool(btc_gate.get("block_alt_short")): continue
+            _iok, _iveto, s_intel_delta, s_intel_tags = evaluate_intel_adjustment(s_side, intel)
+            if not _iok: continue
+            tf_lbl, op_a, hi_a, lo_a, cl_a, vo_a, e_atr, e_px, hit = '4h', o4h, h4h, l4h, cl4h, v4h, atr_4h_e, float(cl4h[-1]), _hit_d
+        elif base_name == "lnny_adx40_1h_v1":
+            if len(cl1h) < 210 or not atr_1h_e or not c1h:
+                continue
+            _cb = c1h[-1]
+            _raw_ts = _cb.get("open_time") or _cb.get("open_time_ms") or _cb.get("timestamp") or _cb.get("time") or _cb.get("ts") or 0
+            try:
+                _ts_f = float(_raw_ts)
+                _ts_sec = _ts_f / 1000.0 if _ts_f > 1e12 else _ts_f
+                _b_hr = datetime.fromtimestamp(_ts_sec, tz=timezone.utc).hour if _ts_sec > 0 else -1
+            except Exception:
+                _b_hr = -1
+            if not (8 <= _b_hr < 24):
+                continue
+            _dx1_arr, _, _ = adx(h1h, l1h, cl1h, 14)
+            _dx1 = _last_finite(_dx1_arr)
+            if _dx1 is None or _dx1 < float(params.get("adx_min", 40.0)):
+                continue
+            _hit_l = _side_l = None
+            for _cand_s in ("LONG", "SHORT"):
+                _sr = {**regime_info, "regime": "STRONG_TREND", "htf_bias": "BULL" if _cand_s == "LONG" else "BEAR", "adx_1h": float(_dx1)}
+                _th = evaluator(_cand_s, o1h, h1h, l1h, cl1h, v1h, _sr, params)
+                if _th is not None:
+                    _hit_l, _side_l, s_regime, s_regime_info = _th, _cand_s, "STRONG_TREND", _sr
+                    break
+            if _hit_l is None or _side_l is None:
+                continue
+            s_side = _side_l
+            if btc_gate and sym != "BTCUSDT":
+                if s_side == "LONG" and bool(btc_gate.get("block_alt_long")): continue
+                if s_side == "SHORT" and bool(btc_gate.get("block_alt_short")): continue
+            _iok, _iveto, s_intel_delta, s_intel_tags = evaluate_intel_adjustment(s_side, intel)
+            if not _iok: continue
+            tf_lbl, op_a, hi_a, lo_a, cl_a, vo_a, e_atr, e_px, hit = '1h', o1h, h1h, l1h, cl1h, v1h, atr_1h_e, float(cl1h[-1]), _hit_l
         elif _is4h_s:
             if atr_4h_e and (float(h4h[-1]) - float(l4h[-1])) > 3.2 * float(atr_4h_e):
                 continue

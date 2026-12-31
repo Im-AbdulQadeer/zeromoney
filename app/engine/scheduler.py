@@ -509,7 +509,7 @@ class AutonomousScheduler:
         for sym in batch:
             try:
                 c15 = await self._market.fetch_klines(sym, "15m", limit=160)
-                c1h = await self._market.fetch_klines(sym, "1h", limit=210)
+                c1h = await self._market.fetch_klines(sym, "1h", limit=260)
                 c4h = await self._market.fetch_klines(sym, "4h", limit=260)
                 c1d = await self._market.fetch_klines(sym, "1d", limit=200)
             except asyncio.CancelledError:
