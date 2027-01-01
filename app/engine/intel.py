@@ -253,12 +253,45 @@ class MarketIntelService:
     def get_funding_interval_map(self) -> dict[str, int]:
         return dict(self._funding_intervals)
 
-    def get_mark_price_map(self) -> dict[str, float]:
+    def get_mark_price_map(self, max_age_sec: float = 20.0) -> dict[str, float]:
+        if self._last_global <= 0.0 or (time.monotonic() - self._last_global) > max_age_sec:
+            return {}
         return {
             s: float(v['mark_price'])
             for s, v in self._premium.items()
             if isinstance(v, dict) and float(v.get('mark_price') or 0.0) > 0.0
         }
+
+    async def refresh_premium_only(self, min_interval_sec: float = 8.0) -> bool:
+        now_m = time.monotonic()
+        if now_m < float(getattr(self, '_rl_until', 0.0)):
+            return False
+        if self._last_global > 0.0 and (now_m - self._last_global) < min_interval_sec:
+            return False
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                r = await client.get(PREMIUM_INDEX_URL)
+                if r.status_code in (418, 429):
+                    _ra = float(r.headers.get('Retry-After') or (300 if r.status_code == 418 else 60))
+                    self._rl_until = time.monotonic() + max(30.0, min(900.0, _ra))
+                    return False
+                if r.status_code != 200:
+                    return False
+                nf, np_map = {}, {}
+                for it in r.json():
+                    sym = str(it.get('symbol', '')).upper().strip() if isinstance(it, dict) else ''
+                    if not sym.endswith('USDT'):
+                        continue
+                    fr, mp, ip = _safe_float(it.get('lastFundingRate')), _safe_float(it.get('markPrice')), _safe_float(it.get('indexPrice'))
+                    if fr is not None:
+                        nf[sym] = fr
+                    np_map[sym] = {'funding_rate': fr or 0.0, 'mark_price': mp or 0.0, 'index_price': ip or 0.0}
+                if np_map:
+                    self._funding, self._premium, self._last_global = nf, np_map, time.monotonic()
+                    return True
+        except Exception:
+            return False
+        return False
 
     def get_btc_gate(self) -> dict[str, Any]:
         return dict(self._btc_gate)

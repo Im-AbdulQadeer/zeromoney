@@ -223,10 +223,12 @@ def admin_update_viewer(
             conn.execute("UPDATE users SET is_active = ? WHERE id = ?;", (1 if payload.is_active else 0, viewer_id))
             if not payload.is_active:
                 conn.execute("UPDATE sessions SET is_active = 0 WHERE user_id = ?;", (viewer_id,))
+                conn.execute("DELETE FROM push_subscriptions WHERE user_id = ?;", (viewer_id,))
             log_audit(conn, owner.id, "VIEWER_STATUS_CHANGED", str(row["email"]), ip, {"is_active": payload.is_active})
         if payload.password is not None:
             conn.execute("UPDATE users SET password_hash = ? WHERE id = ?;", (hash_password(payload.password), viewer_id))
             conn.execute("UPDATE sessions SET is_active = 0 WHERE user_id = ?;", (viewer_id,))
+            conn.execute("DELETE FROM push_subscriptions WHERE user_id = ?;", (viewer_id,))
             log_audit(conn, owner.id, "VIEWER_PASSWORD_RESET", str(row["email"]), ip)
         if payload.expires_at is not None or payload.preset_hours is not None:
             exp = _normalize_expires_at(payload.expires_at, payload.preset_hours)
@@ -250,6 +252,7 @@ def admin_delete_viewer(
         ).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Viewer not found.")
+        conn.execute("DELETE FROM push_subscriptions WHERE user_id = ?;", (viewer_id,))
         conn.execute("DELETE FROM users WHERE id = ? AND role = 'VIEWER';", (viewer_id,))
         log_audit(conn, owner.id, "VIEWER_DELETED", str(row["email"]), get_client_ip(request))
     return {"deleted": True}
@@ -284,6 +287,7 @@ def admin_revoke_all_viewers(
         cur = conn.execute(
             "UPDATE sessions SET is_active = 0 WHERE is_active = 1 AND user_id IN (SELECT id FROM users WHERE role = 'VIEWER');"
         )
+        conn.execute("DELETE FROM push_subscriptions WHERE user_id IN (SELECT id FROM users WHERE role = 'VIEWER');")
         log_audit(conn, owner.id, "ALL_VIEWER_SESSIONS_REVOKED", "viewers", get_client_ip(request))
     return {"revoked": max(0, int(cur.rowcount or 0))}
 
@@ -296,7 +300,13 @@ def admin_revoke_session(
     owner: AuthenticatedUser = Depends(_require_admin_owner),
 ) -> dict[str, Any]:
     with transaction(get_settings().db_file) as conn:
+        srow = conn.execute("SELECT user_id FROM sessions WHERE id = ? LIMIT 1;", (session_id,)).fetchone()
         conn.execute("UPDATE sessions SET is_active = 0 WHERE id = ?;", (session_id,))
+        if srow is not None:
+            _uid = int(srow["user_id"])
+            _left = int(conn.execute("SELECT COUNT(*) FROM sessions WHERE user_id = ? AND is_active = 1;", (_uid,)).fetchone()[0])
+            if _left == 0:
+                conn.execute("DELETE FROM push_subscriptions WHERE user_id = ?;", (_uid,))
         log_audit(conn, owner.id, "SESSION_REVOKED", str(session_id), get_client_ip(request))
     return {"revoked": True}
 
@@ -350,7 +360,7 @@ def admin_reset_accounts(
                 """,
                 (today_pkt, now_iso, acct),
             )
-        if payload.target == "BOTH":
+        if payload.target in ("A", "BOTH"):
             conn.execute("DELETE FROM knowledge_vault;")
         log_audit(conn, owner.id, f"ACCOUNT_RESET_{payload.target}", payload.target, get_client_ip(request), {"safety_backup": safety["filename"]})
 
@@ -402,7 +412,15 @@ async def admin_restore_backup(
     raw = await request.body()
     cfg = get_settings()
     try:
-        res = restore_backup_bytes(raw, cfg.db_file, cfg.backup_path, keep=cfg.backup_retention_days)
+        import asyncio as _aio_r
+        from pathlib import Path as _Path_r
+        from app.core.database import _get_write_lock as _get_wl_r, init_db as _init_db_r
+        def _do_restore():
+            with _get_wl_r(_Path_r(cfg.db_file).resolve()):
+                _r = restore_backup_bytes(raw, cfg.db_file, cfg.backup_path, keep=cfg.backup_retention_days)
+                _init_db_r(cfg.db_file)
+                return _r
+        res = await _aio_r.to_thread(_do_restore)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     with transaction(cfg.db_file) as conn:

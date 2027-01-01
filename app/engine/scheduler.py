@@ -368,7 +368,7 @@ class AutonomousScheduler:
                 _insert_notification(
                     conn,
                     account_id=acct,
-                    audience="ALL",
+                    audience="OWNER",
                     ntype="profit_locked",
                     title=f"[{acct}] Profit Locked: {sym}",
                     body="Partial profit secured; protective stop adjusted.",
@@ -445,17 +445,36 @@ class AutonomousScheduler:
             ev_a = []
             ev_b = []
             ev_s = []
-            with transaction(self._cfg().db_file) as conn:
-                ev_a = run_trade_management_step(
-                    conn, "A", live_prices, atr_map=self._atr_map, funding_map=(self._intel.get_funding_map() if self._cfg().enable_live_feeds else None), funding_interval_map=(self._intel.get_funding_interval_map() if self._cfg().enable_live_feeds else None), mark_price_map=(self._intel.get_mark_price_map() if self._cfg().enable_live_feeds else None), record_snapshot=record_snap
-                )
-                ev_b = run_trade_management_step(
-                    conn, "B", live_prices, atr_map=self._atr_map, funding_map=(self._intel.get_funding_map() if self._cfg().enable_live_feeds else None), funding_interval_map=(self._intel.get_funding_interval_map() if self._cfg().enable_live_feeds else None), mark_price_map=(self._intel.get_mark_price_map() if self._cfg().enable_live_feeds else None), record_snapshot=record_snap
-                )
-                ev_s = manage_shadow_trades(conn, live_prices)
-                self._emit_trade_events_notifications(conn, ev_a + ev_b)
+            ev_a, ev_b, ev_s = [], [], []
+            try:
+                with transaction(self._cfg().db_file) as conn:
+                    ev_a = run_trade_management_step(
+                        conn, "A", live_prices, atr_map=self._atr_map, funding_map=(self._intel.get_funding_map() if self._cfg().enable_live_feeds else None), funding_interval_map=(self._intel.get_funding_interval_map() if self._cfg().enable_live_feeds else None), mark_price_map=(self._intel.get_mark_price_map() if self._cfg().enable_live_feeds else None), record_snapshot=record_snap
+                    )
+            except Exception as _ea:
+                logger.warning("Monitor Account A error: %s", _ea)
+            try:
+                with transaction(self._cfg().db_file) as conn:
+                    ev_b = run_trade_management_step(
+                        conn, "B", live_prices, atr_map=self._atr_map, funding_map=(self._intel.get_funding_map() if self._cfg().enable_live_feeds else None), funding_interval_map=(self._intel.get_funding_interval_map() if self._cfg().enable_live_feeds else None), mark_price_map=(self._intel.get_mark_price_map() if self._cfg().enable_live_feeds else None), record_snapshot=record_snap
+                    )
+            except Exception as _eb:
+                logger.warning("Monitor Account B error: %s", _eb)
+            try:
+                with transaction(self._cfg().db_file) as conn:
+                    ev_s = manage_shadow_trades(conn, live_prices)
+            except Exception as _es:
+                logger.warning("Monitor Shadow error: %s", _es)
+            if ev_a or ev_b:
+                try:
+                    with transaction(self._cfg().db_file) as conn:
+                        self._emit_trade_events_notifications(conn, ev_a + ev_b)
+                except Exception as _en:
+                    logger.warning("Monitor notify error: %s", _en)
             return {"A_events": len(ev_a), "B_events": len(ev_b), "shadow_events": len(ev_s)}
 
+        if self._cfg().enable_live_feeds:
+            await self._intel.refresh_premium_only(min_interval_sec=8.0)
         _res = await asyncio.to_thread(_work)
         if _res["A_events"] or _res["B_events"]:
             self._kick_push()
@@ -526,13 +545,16 @@ class AutonomousScheduler:
             atr_val = self._atr_map.get(f"{sym}:15m")
             if atr_val is not None: self._atr_map[sym] = atr_val
 
-            q = quotes.get(sym, {})
+            if cfg.enable_live_feeds and self._market.get_stale_symbols([sym], 15.0):
+                continue
+            _fq = self._market.get_live_quotes([sym])
+            q = _fq.get(sym, {})
             market_price = float(q["last_price"]) if q.get("last_price") else float(c15[-1]["close"])
 
             # Lazy deep intel: fetch OI/whale/retail/taker/depth ONLY if candle setup triggers
             intel_data = None
             if cfg.enable_live_feeds:
-                pre_sig = evaluate_symbol(sym, c15, c1h, c4h, strategies=promoted_strats or None, btc_candles_15m=b15, candles_1d=c1d)
+                pre_sig = evaluate_symbol(sym, c15, c1h, c4h, strategies=promoted_strats, btc_candles_15m=b15, candles_1d=c1d)
                 _needs_intel = any(str(s.get('params',{}).get('base_strategy', s.get('name',''))) in ('funding_mean_reversion_v1','oi_divergence_continuation_v1') for s in (promoted_strats or []))
                 if pre_sig is not None or _needs_intel:
                     try:
@@ -564,12 +586,14 @@ class AutonomousScheduler:
                                 _ex_map[f"{_tr['account_id']}:{_tr['id']}"] = _rsn
                         if _ex_map:
                             _all_open = [str(r[0]) for r in conn.execute("SELECT DISTINCT symbol FROM trades WHERE status IN ('OPEN', 'PARTIAL');").fetchall()]
-                            _px_full = {k: float(v["last_price"]) for k, v in self._market.get_live_quotes(_all_open).items() if v.get("last_price")}
+                            _stale_px = set(self._market.get_stale_symbols(_all_open, 15.0)) if cfg.enable_live_feeds else set()
+                            _px_full = {k: float(v["last_price"]) for k, v in self._market.get_live_quotes(_all_open).items() if v.get("last_price") and k not in _stale_px}
                             _px_full[sym] = market_price
                             for _ac in ("A", "B"):
                                 _evg = run_trade_management_step(
                                     conn, _ac, _px_full, atr_map=self._atr_map,
                                     funding_map=(self._intel.get_funding_map() if cfg.enable_live_feeds else None), funding_interval_map=(self._intel.get_funding_interval_map() if cfg.enable_live_feeds else None),
+                                    mark_price_map=(self._intel.get_mark_price_map(20.0) if cfg.enable_live_feeds else None),
                                     exit_signals=_ex_map, now_dt=_now_g,
                                 )
                                 if _evg:
@@ -577,7 +601,7 @@ class AutonomousScheduler:
                     res = process_signal_pipeline(
                         conn, symbol=sym, candles_15m=c15, candles_1h=c1h, candles_4h=c4h,
                         market_price=market_price,
-                        candles_1d=c1d, strategies=promoted_strats or None,
+                        candles_1d=c1d, strategies=promoted_strats,
                         btc_gate=btc_gate, intel=intel_data, btc_candles_15m=b15, fear_greed=self._intel.get_fear_greed(), tz_name=cfg.timezone,
                     )
                     sig = res.get("signal")
@@ -726,8 +750,10 @@ class AutonomousScheduler:
                     from app.agents.researcher import run_deep_diagnostics
                     with transaction(cfg.db_file) as _c:
                         _dg = run_deep_diagnostics(_c, account_id='A', create_proposals=False)
+                    from app.core.database import get_connection as _gc_ai
+                    with _gc_ai(cfg.db_file) as _c_ai:
                         await run_ai_agent_briefs(
-                            _c, FreeLLMRouter(settings=cfg), diag=_dg,
+                            _c_ai, FreeLLMRouter(settings=cfg), diag=_dg,
                             audited_count=_need_ai.get('aud', 0), new_tickets=_need_ai.get('tkt', 0),
                         )
                 except Exception as _exc:
@@ -762,7 +788,6 @@ class AutonomousScheduler:
             reports = generate_midnight_reports(
                 conn, report_date_str=yesterday_pkt, usd_pkr_rate=pkr_rate, tz_name=cfg.timezone
             )
-            board = await run_daily_strategy_board(conn, self._llm, now_dt=now_dt)
             conn.execute(
                 """
                 INSERT INTO settings (key, value, updated_at)
@@ -788,6 +813,9 @@ class AutonomousScheduler:
                         )
                 except Exception:
                     pass
+        from app.core.database import get_connection as _gc_bd
+        with _gc_bd(cfg.db_file) as _c_bd:
+            board = await run_daily_strategy_board(_c_bd, self._llm, now_dt=now_dt)
         try:
             await asyncio.to_thread(create_backup, cfg.db_file, cfg.backup_path, note="daily", keep=cfg.backup_retention_days)
         except Exception as exc:

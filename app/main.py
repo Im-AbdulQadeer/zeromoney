@@ -89,6 +89,18 @@ async def service_worker_js() -> FileResponse:
     )
 
 
+@app.middleware("http")
+async def _origin_csrf_guard(request, call_next):
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        origin = request.headers.get("origin")
+        if origin:
+            from urllib.parse import urlparse as _up
+            o_host = (_up(origin).netloc or "").lower()
+            r_host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip().lower()
+            if o_host and r_host and o_host != r_host:
+                return JSONResponse(status_code=403, content={"detail": "Cross-origin request blocked."})
+    return await call_next(request)
+
 @app.get("/health", tags=["system"])
 async def health(request: Request) -> JSONResponse:
     """Return service, database, market feed, and scheduler liveness metadata."""
@@ -121,4 +133,6 @@ async def health(request: Request) -> JSONResponse:
         "price_feed_fresh": price_feed_fresh,
         "monitor_age_sec": monitor_age,
     }
-    return JSONResponse(status_code=200 if db_ok else 503, content=payload)
+    from app.core.config import get_settings as _gs_h
+    _live_bad = bool(_gs_h().enable_live_feeds) and (not scheduler_running or (monitor_age is not None and monitor_age >= 60.0))
+    return JSONResponse(status_code=200 if (db_ok and not _live_bad) else 503, content=payload)

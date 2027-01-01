@@ -46,7 +46,7 @@ def _perform_role_login(
     """Authenticate a user strictly restricted to required_role."""
     settings = get_settings()
     client_ip = get_client_ip(request)
-    locked, retry_after = login_limiter.is_locked(client_ip)
+    locked, retry_after = login_limiter.is_locked(f"{required_role}:{client_ip}")
     if locked:
         raise HTTPException(
             status_code=429,
@@ -84,7 +84,7 @@ def _perform_role_login(
     )
 
     if not is_allowed:
-        now_locked, retry_after = login_limiter.record_failure(client_ip)
+        now_locked, retry_after = login_limiter.record_failure(f"{required_role}:{client_ip}")
         reason = "invalid_credentials"
         if row is not None and password_ok:
             if row["is_active"] != 1:
@@ -113,7 +113,7 @@ def _perform_role_login(
     assert row is not None
     user_id = int(row["id"])
     user_email = str(row["email"])
-    login_limiter.clear(client_ip)
+    login_limiter.clear(f"{required_role}:{client_ip}")
 
     with transaction(settings.db_file) as conn:
         raw_token, _session_id, device_label, deactivated = create_session(

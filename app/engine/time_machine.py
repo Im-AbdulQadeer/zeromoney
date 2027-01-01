@@ -311,6 +311,12 @@ def _resolve_strategy_family(strategy_name: str | None, params: dict[str, Any] |
         return "wickless_daily_v1"
     if "rsi_bb" in raw:
         return "rsi_bb_mean_reversion_v1"
+    if "turtle_55" in raw:
+        return "turtle_55_daily_v1"
+    if "lnny_adx40" in raw or "lnny" in raw:
+        return "lnny_adx40_1h_v1"
+    if "donch12" in raw:
+        return "donch12_4h_v1"
     if "turtle" in raw:
         return "donchian_4h_turtle_v1"
     if "sweep" in raw or "reclaim" in raw:
@@ -319,7 +325,9 @@ def _resolve_strategy_family(strategy_name: str | None, params: dict[str, Any] |
         return "donchian_breakout_v1"
     if "squeeze" in raw or "bb_" in raw:
         return "bb_squeeze_momentum_v1"
-    return "mtf_ema_pullback_v1"
+    if not raw or "ema" in raw or "pullback" in raw:
+        return "mtf_ema_pullback_v1"
+    return "unsupported"
 
 
 def _macd_hist_tm(closes: np.ndarray) -> np.ndarray:
@@ -347,6 +355,8 @@ def run_time_machine(
     if side_u not in ("LONG", "SHORT"):
         raise ValueError(f"Invalid side: {side!r}")
     family = _resolve_strategy_family(strategy_name, params)
+    if family == "unsupported":
+        return {"passed": False, "trades_tested": 0, "wins": 0, "losses": 0, "win_rate": 0.0, "profit_factor": 0.0, "avg_pnl_pct": 0.0, "reason": "tm_unsupported_family", "family": family}
     eff_lb = max(lookback, 210) if family in ("ema200_trend_pullback_v1", "macd_trend_continuation_v1", "donchian_4h_turtle_v1") else lookback
     closed = drop_unclosed_candles(candles_1h, now_ms=now_ms)[-eff_lb:]
     if len(closed) < MIN_CANDLES_REQUIRED:
@@ -378,6 +388,16 @@ def run_time_machine(
     atr_arr, rsi_arr = atr(highs, lows, closes, 14), rsi(closes, 14)
     adx_arr, _pdi, _mdi = adx(highs, lows, closes, 14)
     bb_u = bb_l = kc_u = kc_l = hist_arr = None
+    _tm_adx_arr = None
+    _tm_e100 = None
+    _tm_e200 = None
+    _tm_vols = None
+    if family in ("lnny_adx40_1h_v1", "donch12_4h_v1"):
+        from app.engine.indicators import adx as _tm_adx_fn
+        _tm_adx_arr = _tm_adx_fn(highs, lows, closes, 14)
+        _tm_e100 = ema(closes, 100)
+        _tm_e200 = ema(closes, 200)
+        _tm_vols = np.array([float(c.get("quote_volume") or c.get("volume") or 0.0) for c in closed], dtype=np.float64)
     if family == "bb_squeeze_momentum_v1":
         bb_u, _bm, bb_l, _bw = bollinger_bands(closes, bb_len, bb_std)
         kc_u, _km, kc_l = keltner_channels(highs, lows, closes, kc_len, 10, kc_mult)
@@ -436,6 +456,33 @@ def run_time_machine(
                         triggered = bool(ef > es and lo < pl and cl > pl and cl >= op and (min(op, cl) - lo) / rng >= 0.35)
                     else:
                         triggered = bool(ef < es and hi > ph and cl < ph and cl <= op and (hi - max(op, cl)) / rng >= 0.35)
+            elif family == "lnny_adx40_1h_v1":
+                if i >= 205 and _tm_adx_arr is not None and _tm_e200 is not None and _tm_vols is not None:
+                    _ts_r = float(closed[i].get("open_time_ms") or closed[i].get("open_time") or closed[i].get("timestamp") or 0.0)
+                    _hr_ok = True
+                    if _ts_r > 0.0:
+                        from datetime import datetime as _dt_tm, timezone as _tz_tm
+                        _hr = _dt_tm.fromtimestamp((_ts_r / 1000.0) if _ts_r > 1e11 else _ts_r, tz=_tz_tm.utc).hour
+                        _hr_ok = 8 <= _hr <= 22
+                    _adx_v = _tm_adx_arr[i]
+                    _e200_l = _tm_e200[i]
+                    _vsma = float(np.mean(_tm_vols[i - 20 : i]))
+                    ph, pl = donchian_prior(highs[: i + 1], lows[: i + 1], period=20)
+                    _adx_min = float(cfg.get("adx_min", 40.0))
+                    _vol_m = float(cfg.get("vol_mult", 1.8))
+                    if _hr_ok and ph is not None and pl is not None and np.isfinite(_adx_v) and np.isfinite(_e200_l) and _vsma > 0.0 and float(_adx_v) >= _adx_min and float(_tm_vols[i]) >= _vol_m * _vsma:
+                        triggered = bool(cl > ph and cl > float(_e200_l)) if side_u == "LONG" else bool(cl < pl and cl < float(_e200_l))
+            elif family == "donch12_4h_v1":
+                if i >= 105 and _tm_adx_arr is not None and _tm_e100 is not None and _tm_vols is not None:
+                    _adx_v = _tm_adx_arr[i]
+                    _e100_l = _tm_e100[i]
+                    _vsma = float(np.mean(_tm_vols[i - 20 : i]))
+                    _clen = int(cfg.get("channel_len", 12))
+                    ph, pl = donchian_prior(highs[: i + 1], lows[: i + 1], period=_clen)
+                    _adx_min = float(cfg.get("adx_min", 30.0))
+                    _vol_m = float(cfg.get("vol_mult", 1.5))
+                    if ph is not None and pl is not None and np.isfinite(_adx_v) and np.isfinite(_e100_l) and _vsma > 0.0 and float(_adx_v) >= _adx_min and float(_tm_vols[i]) >= _vol_m * _vsma:
+                        triggered = bool(cl > ph and cl > float(_e100_l)) if side_u == "LONG" else bool(cl < pl and cl < float(_e100_l))
             elif family == "donchian_breakout_v1":
                 ph, pl = donchian_prior(highs[: i + 1], lows[: i + 1], period=ch_len)
                 if ph is not None and pl is not None:
@@ -465,7 +512,7 @@ def run_time_machine(
             closed, i + 1, side=side_u, stop_dist=stop_dist,
             tp1_rr=tp1_rr, tp2_rr=tp2_rr, partial_close_pct=partial_pct,
             trail_atr_mult=trail_mult, atr_series=atr_arr,
-            max_hold_bars=max(2, int(max_hold_bars)), maker_entry=maker_entry,
+            max_hold_bars=max(2, int(max_hold_bars, gap_stops=True, soft_locks=True)), maker_entry=maker_entry,
         )
         if res is None:
             i += 1

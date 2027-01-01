@@ -246,7 +246,12 @@ def is_pattern_approved_for_b(
         if s_cnt >= COIN_BLACKLIST_MIN_TRADES and (s_pnl < 0.0 or s_pf < COIN_BLACKLIST_MAX_PF):
             return False, "coin_blacklisted_in_vault"
         if int(s_row["approved_for_b"]) == 1:
-            return True, "coin_pattern_approved"
+            _agg_chk = conn.execute(
+                "SELECT approved_for_b FROM knowledge_vault WHERE pattern_key = ? LIMIT 1;",
+                (agg_pattern_key(reg, strat),),
+            ).fetchone()
+            if _agg_chk is not None and int(_agg_chk["approved_for_b"]) == 1:
+                return True, "coin_pattern_approved"
 
     # 2) Fall back to proven aggregate (strategy + regime) approval from Account A
     a_row = conn.execute(

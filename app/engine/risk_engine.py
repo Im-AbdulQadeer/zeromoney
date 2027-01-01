@@ -187,7 +187,8 @@ def evaluate_order_risk(
 
     daily_limit = float(acc_row["daily_loss_limit"])
     daily_used = float(acc_row["daily_loss_used"])
-    remaining_daily_budget = daily_limit - daily_used
+    open_margin, open_heat = _open_portfolio_exposure(conn, profile.account_id, profile.max_leverage)
+    remaining_daily_budget = daily_limit - daily_used - open_heat
     if remaining_daily_budget <= 0.0:
         return {"approved": False, "reason": "daily_loss_limit_reached"}
 
@@ -315,7 +316,6 @@ def evaluate_order_risk(
     if fee_drag_pct > profile.max_fee_drag_pct:
         return {"approved": False, "reason": f"excess_fee_drag_{fee_drag_pct * 100.0:.1f}pct"}
 
-    open_margin, open_heat = _open_portfolio_exposure(conn, profile.account_id, profile.max_leverage)
     new_margin = notional / profile.max_leverage
     if open_margin + new_margin > (equity * profile.max_portfolio_margin_pct) + 1e-6:
         return {"approved": False, "reason": "portfolio_margin_cap_reached"}

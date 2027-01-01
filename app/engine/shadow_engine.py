@@ -320,7 +320,8 @@ def manage_shadow_trades(
         # 1) Stop-loss / Break-Even lock check first
         sl_hit = (price <= stop_loss) if side == "LONG" else (price >= stop_loss)
         if sl_hit:
-            fill = _fill_exit(stop_loss, side)
+            _sl_raw = (min(stop_loss, price) if side == "LONG" else max(stop_loss, price)) if not is_partial else stop_loss
+            fill = _fill_exit(_sl_raw, side)
             exit_fee = rem_qty * fill * TAKER_FEE_PCT
             leg_net = _leg_gross(side, entry_fill, fill, rem_qty) - exit_fee
             total_pnl = cur_pnl + leg_net

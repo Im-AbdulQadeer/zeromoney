@@ -916,9 +916,9 @@ async def owner_trigger_backtest(
     if not sym_list:
         raise HTTPException(status_code=400, detail="Provide valid symbols.")
 
+    _BACKTEST_RUNNING = True
     async def _job() -> None:
         global _BACKTEST_RUNNING
-        _BACKTEST_RUNNING = True
         try:
             await run_batch_backtest(sym_list, interval=interval, days=days, discover=discover, promote_shadow=promote)
         finally:

@@ -51,8 +51,13 @@ def push_subscribe(
 ) -> dict[str, str]:
     """Register or update the caller's browser push subscription."""
     endpoint = payload.endpoint.strip()
-    if not endpoint.startswith("https://"):
-        raise HTTPException(status_code=400, detail="Push endpoint must use HTTPS.")
+    from urllib.parse import urlparse as _up_p
+    _pu = _up_p(endpoint)
+    _ph = (_pu.hostname or "").lower()
+    _ok_hosts = ("fcm.googleapis.com", "push.services.mozilla.com", "notify.windows.com", "push.apple.com")
+    _host_ok = any(_ph == d or _ph.endswith("." + d) for d in _ok_hosts)
+    if _pu.scheme != "https" or not _host_ok:
+        raise HTTPException(status_code=400, detail="Unsupported push endpoint host.")
     now_iso = utc_now_iso()
     with transaction(get_settings().db_file) as conn:
         conn.execute(
@@ -108,6 +113,7 @@ def list_notifications(
 
     if user.role != "OWNER":
         where.append("audience = 'ALL'")
+        where.append("COALESCE(ntype, '') != 'profit_locked'")
 
     if account_id is not None:
         where.append("account_id = ?")
@@ -177,6 +183,7 @@ def mark_all_read(
     params: list[Any] = []
     if user.role != "OWNER":
         where.append("audience = 'ALL'")
+        where.append("COALESCE(ntype, '') != 'profit_locked'")
     if account_id is not None:
         where.append("account_id = ?")
         params.append(account_id)

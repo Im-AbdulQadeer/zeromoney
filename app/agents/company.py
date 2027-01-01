@@ -328,7 +328,8 @@ def create_daily_shadow_candidate(conn: sqlite3.Connection, *, now_dt: datetime 
     day_tag = now.strftime("%Y%m%d")
     seed_int = int(now.strftime("%Y%m%d%H"))
     name, tech, params = _safe_candidate_variant(day_tag, seed_int)
-    mode = "MAKER" if (seed_int % 2 == 0) else "TAKER"
+    from app.core.config import STRICT_TAKER_PAPER_FILLS
+    mode = "TAKER" if STRICT_TAKER_PAPER_FILLS else ("MAKER" if (seed_int % 2 == 0) else "TAKER")
     sid = register_shadow_strategy(conn, name=name, technique_name=tech, params=params, exec_mode=mode)
     _record_run(conn, "Strategies Maker", "OK", f"Submitted Shadow candidate {name} (id={sid}).")
     _record_run(conn, "Techniques Maker", "OK", f"Configured SL/TP/BE params for {name}.")

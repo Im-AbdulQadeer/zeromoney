@@ -292,7 +292,8 @@ def run_walk_forward_backtest(
     train_s = evaluate_replay_stats(t_train, min_trades=min_oos_trades, min_profit_factor=min_oos_pf, max_drawdown_pct=max_oos_dd_pct, strict_min_samples=False)
     taker_o = evaluate_replay_stats(t_oos_taker, min_trades=min_oos_trades, min_profit_factor=min_oos_pf, max_drawdown_pct=max_oos_dd_pct, strict_min_samples=True)
     maker_o = evaluate_replay_stats(t_oos_maker, min_trades=min_oos_trades, min_profit_factor=min_oos_pf, max_drawdown_pct=max_oos_dd_pct, strict_min_samples=True)
-    best_mode = "MAKER" if maker_o["net_pnl"] >= taker_o["net_pnl"] else "TAKER"
+    from app.core.config import STRICT_TAKER_PAPER_FILLS
+    best_mode = "TAKER" if STRICT_TAKER_PAPER_FILLS else ("MAKER" if maker_o["net_pnl"] >= taker_o["net_pnl"] else "TAKER")
     best_s = maker_o if best_mode == "MAKER" else taker_o
     return {
         "symbol": symbol.upper().strip(), "strategy_name": strategy_name, "family": family,

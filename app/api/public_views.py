@@ -109,7 +109,7 @@ def _serialize_public_trade(row: Any, pkr_rate: float, live_prices: dict[str, fl
         "account_id": str(row["account_id"]),
         "symbol": sym,
         "side": side,
-        "status": status,
+        "status": ("OPEN" if (not is_owner and status == "PARTIAL") else status),
         "qty": float(row["qty"]),
         "remaining_qty": rem_qty,
         "entry_price": entry,
@@ -135,7 +135,7 @@ def _serialize_public_trade(row: Any, pkr_rate: float, live_prices: dict[str, fl
     }
 
 
-def _serialize_public_signal(row: Any, pinned_set: set[str]) -> dict[str, Any]:
+def _serialize_public_signal(row: Any, pinned_set: set[str], *, is_owner: bool = False) -> dict[str, Any]:
     sym = str(row["symbol"])
     st = str(row["status"])
     tf = str(row["timeframe"])
@@ -167,7 +167,7 @@ def _serialize_public_signal(row: Any, pinned_set: set[str]) -> dict[str, Any]:
         "expires_at": row["expires_at"],
         "created_at": str(row["created_at"]),
         "pinned": sym in pinned_set,
-        "trade_status": (str(row["trade_status"]) if "trade_status" in row.keys() and row["trade_status"] else None),
+        "trade_status": (("OPEN" if (not is_owner and str(row["trade_status"]) == "PARTIAL") else str(row["trade_status"])) if "trade_status" in row.keys() and row["trade_status"] else None),
         "trade_open": bool("trade_status" in row.keys() and row["trade_status"] in ("OPEN", "PARTIAL")),
         "trade_closed": bool("trade_status" in row.keys() and row["trade_status"] == "CLOSED"),
     }
@@ -362,8 +362,11 @@ def list_public_signals(
     user: AuthenticatedUser = Depends(require_auth),
 ) -> dict[str, Any]:
     cfg = get_settings()
+    is_owner = str(getattr(user, "role", "")).upper() == "OWNER"
     where: list[str] = []
     params: list[Any] = []
+    if not is_owner:
+        where.append("UPPER(COALESCE(s.status, '')) != 'REJECTED'")
     if account_id is not None:
         where.append("s.account_id = ?")
         params.append(account_id)
@@ -396,7 +399,7 @@ def list_public_signals(
                 """,
                 params + [limit],
             ).fetchall()
-            items = [_serialize_public_signal(r, pins) for r in rows]
+            items = [_serialize_public_signal(r, pins, is_owner=is_owner) for r in rows]
 
     return {"signals": items, "count": len(items)}
 
@@ -411,7 +414,7 @@ def list_coin_scores(user: AuthenticatedUser = Depends(require_auth)) -> dict[st
             srows = conn.execute(
                 """
                 SELECT s.symbol, s.score FROM signals s
-                INNER JOIN (SELECT symbol, MAX(id) AS max_id FROM signals GROUP BY symbol) m
+                INNER JOIN (SELECT symbol, MAX(id) AS max_id FROM signals WHERE status != 'REJECTED' GROUP BY symbol) m
                 ON s.id = m.max_id;
                 """
             ).fetchall()
@@ -534,11 +537,11 @@ async def get_public_coin_detail(
             }
             pinned = sym in pins
             srow = conn.execute(
-                "SELECT id, account_id, symbol, side, timeframe, tier, score, entry_low, entry_high, stop_loss, tp1, tp2, rr, status, expires_at, created_at FROM signals WHERE symbol = ? ORDER BY CASE WHEN UPPER(COALESCE(status, '')) IN ('REJECTED', 'EXPIRED', 'DISMISSED', 'CANCELLED') THEN 1 ELSE 0 END ASC, COALESCE(substr(created_at, 1, 13), '') DESC, CASE WHEN account_id = 'B' THEN 0 ELSE 1 END ASC, id DESC LIMIT 1;",
+                ("SELECT id, account_id, symbol, side, timeframe, tier, score, entry_low, entry_high, stop_loss, tp1, tp2, rr, status, expires_at, created_at FROM signals WHERE symbol = ?" + ("" if (str(getattr(user, "role", "")).upper() == "OWNER") else " AND UPPER(COALESCE(status, '')) != 'REJECTED'") + " ORDER BY CASE WHEN UPPER(COALESCE(status, '')) IN ('REJECTED', 'EXPIRED', 'DISMISSED', 'CANCELLED') THEN 1 ELSE 0 END ASC, COALESCE(substr(created_at, 1, 13), '') DESC, CASE WHEN account_id = 'B' THEN 0 ELSE 1 END ASC, id DESC LIMIT 1;"),
                 (sym,),
             ).fetchone()
             if srow is not None:
-                latest_sig = _serialize_public_signal(srow, pins)
+                latest_sig = _serialize_public_signal(srow, pins, is_owner=(str(getattr(user, "role", "")).upper() == "OWNER"))
 
             trows = conn.execute(
                 """

@@ -199,6 +199,23 @@ def open_paper_trade(
     else:
         tp1 = float(signal["tp1"]) if signal.get("tp1") is not None else None
         tp2 = float(signal["tp2"]) if signal.get("tp2") is not None else None
+    _tick_raw = filters.get("tick_size")
+    if _tick_raw is not None:
+        import math as _m_tk
+        _tick_f = float(_tick_raw)
+        if _m_tk.isfinite(_tick_f) and _tick_f > 0.0:
+            from decimal import Decimal as _Dec, ROUND_HALF_UP as _RHU
+            _td = _Dec(str(_tick_f))
+            def _snap_tk(_px):
+                if _px is None or not _m_tk.isfinite(float(_px)) or float(_px) <= 0.0:
+                    return _px
+                _v = float((_Dec(str(float(_px))) / _td).quantize(_Dec("1"), rounding=_RHU) * _td)
+                return _v if _v > 0.0 else float(_px)
+            _sl_s = _snap_tk(sl)
+            if _sl_s is not None and ((side == "LONG" and _sl_s < entry_fill) or (side == "SHORT" and _sl_s > entry_fill)):
+                sl = _sl_s
+            tp1 = _snap_tk(tp1)
+            tp2 = _snap_tk(tp2)
 
     cur = conn.execute(
         """
@@ -485,10 +502,23 @@ def manage_open_trades(
     for trade in rows:
         sym = str(trade["symbol"])
         price = live_prices.get(sym)
-        if price is None or not (math.isfinite(price) and price > 0.0):
+        _price_ok = price is not None and math.isfinite(price) and price > 0.0
+        _mp = float(mark_price_map.get(sym) or 0.0) if mark_price_map else 0.0
+        if _mp > 0.0:
+            _l_side = str(trade["side"])
+            _l_ent = float(trade["entry_price"])
+            _liq_dist = (1.0 / 5.0) - 0.02
+            _liq_px = _l_ent * (1.0 - _liq_dist) if _l_side == "LONG" else _l_ent * (1.0 + _liq_dist)
+            _mp_ok = (not _price_ok) or (abs(_mp - float(price)) / float(price) <= 0.35)
+            if _mp_ok and ((_l_side == "LONG" and _mp <= _liq_px) or (_l_side == "SHORT" and _mp >= _liq_px)):
+                _cap_px = max(_mp, _l_ent * (1.0 - 0.198)) if _l_side == "LONG" else min(_mp, _l_ent * (1.0 + 0.198))
+                events.append(_finalize_trade_close(conn, trade, raw_exit_price=_cap_px, exit_reason="LIQUIDATION", now=now))
+                continue
+        if not _price_ok:
             continue
         if sym in fundings:
-            trade, f_ev = _settle_funding_for_trade(conn, trade, mark_price=float(price), funding_rate=float(fundings[sym]), interval_hours=int(f_intervals.get(sym, 8)), now=now, now_iso=now_iso)
+            _f_mp = _mp if (_mp > 0.0 and abs(_mp - float(price)) / float(price) <= 0.35) else float(price)
+            trade, f_ev = _settle_funding_for_trade(conn, trade, mark_price=_f_mp, funding_rate=float(fundings[sym]), interval_hours=int(f_intervals.get(sym, 8)), now=now, now_iso=now_iso)
             if f_ev is not None:
                 events.append(f_ev)
 
@@ -502,12 +532,6 @@ def manage_open_trades(
         rem_qty = float(trade["remaining_qty"])
 
         # 1) HARD STOP-LOSS CHECK FIRST (never loosens, never skipped)
-        _mp = float(mark_price_map.get(sym) or 0.0) if mark_price_map else 0.0
-        _liq_dist = (1.0 / 5.0) - 0.02
-        _liq_px = entry_fill * (1.0 - _liq_dist) if side == "LONG" else entry_fill * (1.0 + _liq_dist)
-        if _mp > 0.0 and ((side == "LONG" and _mp <= _liq_px) or (side == "SHORT" and _mp >= _liq_px)):
-            events.append(_finalize_trade_close(conn, trade, raw_exit_price=_mp, exit_reason="LIQUIDATION", now=now))
-            continue
         sl_hit = (price <= stop_loss) if side == "LONG" else (price >= stop_loss)
         if sl_hit:
             if trailing_stop is not None:
@@ -529,9 +553,18 @@ def manage_open_trades(
         _skip_partial = (_tf_t == "1d") or _pp <= 0.0
         if not profit_locked and not _skip_partial and tp1 is not None:
             tp1_hit = (price >= tp1) if side == "LONG" else (price <= tp1)
-            if tp1_hit:
-                close_qty = rem_qty * max(0.1, min(0.9, _pp))
-                new_rem = max(0.0, min(float(trade["qty"]), rem_qty - close_qty))
+            _cq_try = rem_qty * max(0.1, min(0.9, _pp))
+            _p_row = conn.execute("SELECT step_size, min_qty FROM coins WHERE symbol = ? LIMIT 1;", (sym,)).fetchone()
+            _p_step = float(_p_row["step_size"] or 0.0) if _p_row else 0.0
+            _p_minq = float(_p_row["min_qty"] or 0.0) if _p_row else 0.0
+            if _p_step > 0.0:
+                from app.engine.risk_engine import round_step_down as _rsd
+                _cq_try = _rsd(_cq_try, _p_step)
+            _nr_try = max(0.0, min(float(trade["qty"]), rem_qty - _cq_try))
+            _part_ok = _cq_try > 0.0 and (_p_minq <= 0.0 or (_cq_try >= _p_minq and _nr_try >= _p_minq))
+            if tp1_hit and _part_ok:
+                close_qty = _cq_try
+                new_rem = _nr_try
                 exit_fill = _fill_exit(tp1, side)
                 exit_fee = close_qty * exit_fill * TAKER_FEE_PCT
                 leg_net = _leg_gross_pnl(side, entry_fill, exit_fill, close_qty) - exit_fee
@@ -661,9 +694,5 @@ def manage_open_trades(
             if (not profit_locked and age >= timedelta(hours=_eff_h)) or (profit_locked and age >= timedelta(hours=_eff_r)):
                 events.append(_finalize_trade_close(conn, trade, raw_exit_price=price, exit_reason="TIME_STOP", now=now))
 
-    _t_pause = any(e.get("event") == "CLOSED" and e.get("cooldown_triggered") for e in events)
-    _t_win = any(e.get("event") == "CLOSED" and float(e.get("realized_pnl", 0.0)) > 0.0 for e in events)
-    if _t_pause and _t_win:
-        conn.execute("UPDATE accounts SET paused_until = NULL, consecutive_losses = 0, updated_at = ? WHERE id = ?;", (now_iso, acct))
     refresh_account_equity(conn, acct, live_prices, record_snapshot=record_snapshot, now_iso=now_iso)
     return events

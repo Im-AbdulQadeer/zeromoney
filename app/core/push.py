@@ -148,13 +148,15 @@ def send_push_to_audience(
     else:
         rows = conn.execute(
             """
-            SELECT ps.id, ps.endpoint, ps.p256dh, ps.auth, u.role, u.notify_prefs_json
+            SELECT ps.id, ps.endpoint, ps.p256dh, ps.auth, u.role, u.notify_prefs_json, u.expires_at
             FROM push_subscriptions ps
             JOIN users u ON u.id = ps.user_id
             WHERE u.is_active = 1;
             """
         ).fetchall()
 
+    from app.core.auth import is_user_expired
+    rows = [r for r in rows if str(r['role']).upper() == 'OWNER' or ('expires_at' not in r.keys()) or not is_user_expired(r['expires_at'])]
     if not rows:
         return {"sent": 0, "pruned": 0, "failed": 0}
 
