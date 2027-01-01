@@ -505,7 +505,7 @@
       [`Open · ${data.positions.length}`, () => positionsPanel(data.positions)],
       ["Daily", () => labDailyPanel(d.id, data.daily)],
     ];
-    if (d.id === "lnny" || d.id === "m15_r5") tabs.push([`Closed · ${data.trades.length}`, () => labTradesPanel(data.trades)]);
+    if (d.id === "lnny" || d.id === "m15_r5" || d.id === "flush_oi") tabs.push([`Closed · ${data.trades.length}`, () => labTradesPanel(data.trades)]);
     return tabs;
   }
   function renderPanel() {

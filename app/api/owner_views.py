@@ -398,6 +398,13 @@ _LABS: dict[str, dict[str, str]] = {
         "log": "m15_r5_trades.csv",
         "stale_hours": "2",
     },
+    "flush_oi": {
+        "title": "OI Flush · 24H",
+        "cadence": "Liquidation · 15m :06/:21/:36/:51",
+        "state": "flush_oi_state.json",
+        "log": "flush_oi_trades.csv",
+        "stale_hours": "2",
+    },
 }
 
 
@@ -577,7 +584,7 @@ def _read_lab(lab_id: str, now: datetime) -> dict[str, Any]:
         "yesterday": by_day.get(days[-2]),
         "two_days_ago": by_day.get(days[-3]),
         "open_count": open_count,
-        "closed_count": len(trades) if lab_id in ("lnny", "m15_r5") else None,
+        "closed_count": len(trades) if lab_id in ("lnny", "m15_r5", "flush_oi") else None,
         "spark": series[-90:],
         "last_update": last_update,
         "positions": positions or [],
@@ -617,7 +624,7 @@ def owner_shadow(_owner: AuthenticatedUser = Depends(require_owner)) -> dict[str
 
 @router.get("/shadow/labs/{lab_id}")
 def owner_shadow_lab(
-    lab_id: Literal["xsmom", "lnny", "m15_r5"],
+    lab_id: Literal["xsmom", "lnny", "m15_r5", "flush_oi"],
     _owner: AuthenticatedUser = Depends(require_owner),
 ) -> dict[str, Any]:
     return _read_lab(lab_id, datetime.now(timezone.utc))
