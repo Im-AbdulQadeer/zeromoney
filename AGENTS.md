@@ -4,8 +4,8 @@ Strict architectural, security, trading, and deployment rules for all steps.
 Every contributor and AI coding session MUST follow these rules without exception.
 
 ## 1. Target Server & Strict 1 GB RAM Constraints
-- Server: Azure VM `phase1-server` (`172.198.131.42`), Ubuntu 24.04, `B2ats_v2` (2 vCPU, **1 GB RAM**).
-- Reverse proxy: Existing Caddy HTTPS proxy `https://172-198-131-42.sslip.io` -> `http://127.0.0.1:8000`. **NEVER modify Caddy.**
+- Server: Azure VM `phase1-server` (`<SERVER_IP>`), Ubuntu 24.04, `B2ats_v2` (2 vCPU, **1 GB RAM**).
+- Reverse proxy: Existing Caddy HTTPS proxy `https://<SERVER_DOMAIN>` -> `http://127.0.0.1:8000`. **NEVER modify Caddy.**
 - Systemd services: `trading.service` and `trading-watch.service`.
 - Forbidden on server: **NO Docker, NO Postgres, NO Redis, NO Node.js runtime.**
 - Public GitHub repo: `https://github.com/Im-AbdulQadeer/zeromoney`.
