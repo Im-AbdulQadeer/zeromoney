@@ -426,7 +426,8 @@ def process_signal_pipeline(
     _record_run(conn, "Algorithm Reader", "OK", f"{symbol} vol={sig['score_breakdown'].get('volume_ratio')} intel={idelta:+d} {','.join(itags) or 'none'}")
     _record_run(conn, "Signal Maker", "OK", f"{symbol} {sig['side']} ({sig['tier']}) score={sig['score']}.")
 
-    if fear_greed is not None and int(fear_greed) <= 20 and str(sig.get("side", "")).upper() == "LONG" and symbol.upper().strip() != "BTCUSDT":
+    _fg_lim = 10 if "lnny_adx40_1h_v1" in str(sig.get("strategy_name", "")).lower() else 20
+    if fear_greed is not None and int(fear_greed) <= _fg_lim and str(sig.get("side", "")).upper() == "LONG" and symbol.upper().strip() != "BTCUSDT":
         _record_message(conn, "CRO", "Signal Maker", "VETO", f"{symbol} LONG blocked: extreme_fear_fg_{fear_greed}")
         return {"symbol": symbol, "signal": None, "veto_reason": f"extreme_fear_fg_{fear_greed}", "A": "extreme_fear_long_blocked", "B": "extreme_fear_long_blocked"}
 
